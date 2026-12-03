@@ -13,6 +13,8 @@ A free gradebook for Year 5 times tables quizzes.
 - **Reports & export:** printable class report (or PDF), Excel workbook, CSV, blank Excel tracker, backup and restore.
 - **Settings:** several classes per device, flag cut-offs, data and privacy.
 - **Share:** link preview image, QR code, and a private link to move a class to another device.
+- Opens straight into a demo class, with a "Remove demo data" button when you are ready to add your own.
+- Global student search (Ctrl K or /), sortable columns, avatars and trend indicators.
 - Undo for deletes and pastes. Works on phones, tablets and desktops, in light and dark mode.
 
 ## Quiz levels and default flags
