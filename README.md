@@ -8,12 +8,12 @@ A free gradebook for Year 5 times tables quizzes.
 
 - **Overview:** headline numbers, results by quiz level, and lists of students who need attention or are high performing.
 - **Gradebook:** students down the side, quizzes across the top. Type scores straight into the grid, move with Enter, Tab and the arrow keys, or paste a column from Excel.
-- **Students:** search, filter by status, and open any student for their full history, a chart per level and a suggested next step.
-- **Enter scores:** a quick list for entering a whole quiz, built for phones.
+- **Gradebook (All levels):** every student's latest result per level, filter by status, sort, and open any student for their full history and next step.
+- **Enter scores:** a quick list for a whole quiz. Each student gets a score or an Away button.
 - **Reports & export:** printable class report (or PDF), Excel workbook, CSV, blank Excel tracker, backup and restore.
 - **Settings:** several classes per device, flag cut-offs, data and privacy.
 - **Share:** link preview image, QR code, and a private link to move a class to another device.
-- Opens straight into a demo class, with a "Remove demo data" button when you are ready to add your own.
+- Opens with demo data on. Switch it off (banner, sidebar or More) to start your own class.
 - Global student search (Ctrl K or /), sortable columns, avatars and trend indicators.
 - Undo for deletes and pastes. Works on phones, tablets and desktops, in light and dark mode.
 

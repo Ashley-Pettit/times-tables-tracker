@@ -141,6 +141,8 @@ function everything() {
 }
 
 /* ---------- small pieces ---------- */
+const demoOn = () => state.classes.some(k => k.demo);
+const demoSwitch = label => `<button type="button" class="switch" role="switch" aria-checked="${demoOn()}" data-act="toggleDemo"><span class="sw-label">${label}</span><span class="sw-track"><i></i></span></button>`;
 function delta(d, upIsBad, unit, tail) {
   if (d == null) return `<span class="k-sub">No earlier quiz to compare</span>`;
   if (d === 0) return `<span class="k-sub"><span class="delta flat">No change</span> ${tail}</span>`;
@@ -239,7 +241,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!menu.
 
 /* ---------- pages ---------- */
 const view = $('#content');
-let page = 'overview', gbLevel = '0-5', gbSearch = '', stFilter = 'all', stSearch = '', stSort = 'list', stDir = 1, draft = null;
+let page = 'overview', gbLevel = 'all', gbSearch = '', stFilter = 'all', stSearch = '', stSort = 'list', stDir = 1, draft = null;
 const head = (title, sub, actions = '') => `<div class="page-head"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${actions ? `<div class="actions">${actions}</div>` : ''}</div>`;
 
 function overview() {
@@ -253,7 +255,7 @@ function overview() {
         <div class="check"><span class="dot">2</span><div><b>Add your students</b><span>Type or paste names, one per line.</span></div></div>
         <div class="check"><span class="dot">3</span><div><b>Enter your first quiz</b><span>Use the gradebook or the quick score entry.</span></div></div>
       </div>
-      <div class="row"><button class="btn lg" data-act="addStudents">${icon('plus')}Add students</button><button class="btn secondary lg" data-act="demo">Explore a demo class</button></div>
+      <div class="row"><button class="btn lg" data-act="addStudents">${icon('plus')}Add students</button><button class="btn secondary lg" data-act="toggleDemo">Turn on demo data</button></div>
       <p class="small subtle" style="margin-top:14px">${icon('lock')} Names and scores stay in this browser on this device. Nothing is uploaded.</p>
     </div><div class="welcome-art">${gridArt()}</div></div>`;
     return;
@@ -299,23 +301,54 @@ function needStudents(title) {
 }
 
 function gradebook(arg) {
-  if (arg && level(arg)) gbLevel = arg;
+  if (arg === 'all' || (arg && level(arg))) gbLevel = arg;
   const c = cls(); if (!c.students.length) return needStudents('Gradebook');
-  const lv = level(gbLevel), qs = quizzesFor(lv.id), q = gbSearch.trim().toLowerCase();
-  const rows = c.students.filter(s => !q || s.name.toLowerCase().includes(q));
-  view.innerHTML = head('Gradebook', 'Type scores straight into the grid, like a spreadsheet. Changes save automatically.', `<button class="btn secondary" data-act="xlsx">${icon('download')}Export</button><button class="btn" data-act="addQuiz">${icon('plus')}Add quiz</button>`) + `
+  const E = everything(), all = gbLevel === 'all', lv = all ? null : level(gbLevel);
+  const flagOf = a => all ? a.ov : a.st[lv.id].flag;
+  const counts = { risk: 0, track: 0, high: 0, none: 0 }; E.all.forEach(a => counts[flagOf(a)]++);
+  const q = gbSearch.trim().toLowerCase();
+  let rows = E.all.filter(a => (stFilter === 'all' || flagOf(a) === stFilter) && (!q || a.s.name.toLowerCase().includes(q) || a.s.group.toLowerCase().includes(q)));
+  const fl = k => `<button class="${stFilter === k ? 'on' : ''}" data-act="stFilter" data-f="${k}" aria-pressed="${stFilter === k}">${k === 'all' ? 'Everyone' : FLAG[k]}<span class="n">${k === 'all' ? c.students.length : counts[k]}</span></button>`;
+  view.innerHTML = head('Gradebook', all ? `${plural(c.students.length, 'student')}. Latest result at each level. Pick a level to see and edit every score.` : `Every ${lv.id} quiz. Type straight into the grid to fix a score. Changes save automatically.`, `<button class="btn secondary" data-act="xlsx">${icon('download')}Export</button>`) + `
   <div class="gb-tools">
-    <div class="left"><div class="seg" role="tablist" aria-label="Quiz level">${state.levels.map(l => `<button role="tab" aria-selected="${l.id === lv.id}" class="${l.id === lv.id ? 'on' : ''}" data-act="gbLevel" data-l="${l.id}">${l.id}<span class="n">${quizzesFor(l.id).length}</span></button>`).join('')}</div></div>
+    <div class="left"><div class="seg" role="tablist" aria-label="View">
+      <button role="tab" aria-selected="${all}" class="${all ? 'on' : ''}" data-act="gbLevel" data-l="all">All levels</button>
+      ${state.levels.map(l => `<button role="tab" aria-selected="${l.id === gbLevel}" class="${l.id === gbLevel ? 'on' : ''}" data-act="gbLevel" data-l="${l.id}">${l.id}<span class="n">${quizzesFor(l.id).length}</span></button>`).join('')}
+    </div></div>
     <div class="right"><label class="search">${icon('search')}<span class="sr">Find a student</span><input type="search" placeholder="Find a student" value="${esc(gbSearch)}" data-input="gbSearch"></label></div>
   </div>
-  <div class="lvinfo"><b>${lv.id} tables</b><span>${lv.note}, ${lv.code}</span><span>${lv.risk ? `At risk below ${lv.risk}%` : 'Never flags at risk'}</span><span>High performing from ${lv.high}%</span><span class="lvlegend"><i class="risk"></i>At risk<i class="track"></i>On track<i class="high"></i>High</span></div>
-  ${qs.length ? `<div class="gb" id="gb"><table class="grid" aria-label="${lv.id} quiz scores">
+  <div class="gb-tools"><div class="left"><div class="seg" aria-label="Filter by status">${['all', 'risk', 'track', 'high', 'none'].map(fl).join('')}</div></div>
+  ${all ? `<div class="right mobile-only"><label class="sr" for="stSort">Sort</label><select id="stSort" data-change="stSort"><option value="list"${stSort === 'list' ? ' selected' : ''}>Class list order</option><option value="name"${stSort === 'name' ? ' selected' : ''}>Name A to Z</option><option value="need"${stSort === 'need' ? ' selected' : ''}>Needs help first</option><option value="high"${stSort === 'high' ? ' selected' : ''}>Highest first</option></select></div>` : ''}</div>
+  ${all ? summaryTable(rows) : levelGrid(lv, rows.map(a => a.s))}`;
+}
+function summaryTable(rows) {
+  const avgOf = a => { const v = Object.values(a.st).filter(x => x.n).map(x => x.latestPct); return v.length ? v.reduce((p, z) => p + z, 0) / v.length : -1; };
+  const lvVal = (a, id) => a.st[id].n ? a.st[id].latestPct : -1;
+  const cmp = {
+    name: (a, b) => a.s.name.localeCompare(b.s.name),
+    need: (a, b) => ORDER[a.ov] - ORDER[b.ov] || avgOf(a) - avgOf(b),
+    high: (a, b) => avgOf(b) - avgOf(a),
+    status: (a, b) => ORDER[a.ov] - ORDER[b.ov] || a.s.name.localeCompare(b.s.name),
+  }[stSort] || (stSort.startsWith('l:') ? (a, b) => lvVal(a, stSort.slice(2)) - lvVal(b, stSort.slice(2)) : null);
+  if (cmp) rows = rows.slice().sort((a, b) => cmp(a, b) * stDir);
+  const sh = (k, label, extra = '') => `<th class="${extra}" aria-sort="${stSort === k ? (stDir > 0 ? 'ascending' : 'descending') : 'none'}"><button class="sorth${stSort === k ? ' on' : ''}" data-act="sortBy" data-k="${k}">${label}${icon(stSort === k ? 'down' : 'sort', 'i' + (stSort === k && stDir > 0 ? ' flip' : ''))}</button></th>`;
+  return `<div class="card">${rows.length ? `
+    <div class="table-wrap desktop-table"><table class="t"><thead><tr>${sh('name', 'Student')}${state.levels.map(l => sh('l:' + l.id, l.id, 'c')).join('')}${sh('status', 'Status')}<th class="hide-md">Next step</th><th></th></tr></thead><tbody>
+      ${rows.map(a => `<tr class="click" data-act="student" data-id="${a.s.id}" tabindex="0"><td><span class="who">${avatar(a.s.name)}<span class="cell-name">${esc(a.s.name)}${a.s.group ? `<small>${esc(a.s.group)}</small>` : ''}</span></span></td>${state.levels.map(l => `<td class="c">${pctChip(a.st[l.id])}</td>`).join('')}<td>${badge(a.ov)}</td><td class="hide-md next">${esc(a.next)}</td><td class="chev">${icon('chev')}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="mlist">${rows.map(a => `<button class="mrow" data-act="student" data-id="${a.s.id}"><span class="nm">${avatar(a.s.name, 'sm')}<span>${esc(a.s.name)}</span></span>${badge(a.ov)}<span class="mp">${state.levels.map(l => { const x = a.st[l.id]; return `<span class="${x.flag}"><small>${l.id}</small>${x.n ? pct(x.latestPct) : '·'}</span>`; }).join('')}</span></button>`).join('')}</div>`
+  : `<div class="empty"><b>No matching students</b>Try another filter or search.</div>`}</div>`;
+}
+function levelGrid(lv, rows) {
+  const qs = quizzesFor(lv.id);
+  const info = `<div class="lvinfo"><b>${lv.id} tables</b><span>${lv.note}, ${lv.code}</span><span>${lv.risk ? `At risk below ${lv.risk}%` : 'Never flags at risk'}</span><span>High performing from ${lv.high}%</span><span class="lvlegend"><i class="risk"></i>At risk<i class="track"></i>On track<i class="high"></i>High</span></div>`;
+  if (!qs.length) return info + `<div class="card gb-empty"><b>No ${lv.id} quizzes yet</b><span class="muted">Enter scores for a ${lv.id} quiz and they will show here.</span><a class="btn" href="#/enter" style="margin-top:8px">${icon('plus')}Enter ${lv.id} scores</a></div>`;
+  return info + `<div class="gb" id="gb"><table class="grid" aria-label="${lv.id} quiz scores">
     <thead><tr><th class="sticky namecell" scope="col">Student</th>${qs.map((x, i) => `<th scope="col"><button class="qhead" data-act="editQuiz" data-id="${x.id}" title="Edit or delete this quiz"><small>Quiz ${i + 1}</small><b>${fmtDate(x.date)}</b><span>out of ${x.max}</span></button></th>`).join('')}<th class="sum" scope="col">Latest</th><th class="sum" scope="col">Best</th><th class="sum" scope="col">Average</th><th class="sum" scope="col">Status</th></tr></thead>
-    <tbody>${rows.map(s => { const x = stat(s.id, lv); return `<tr data-sid="${s.id}"><th class="sticky namecell" scope="row"><button class="namebtn" data-act="student" data-id="${s.id}">${avatar(s.name, 'sm')}<span>${esc(s.name)}</span></button></th>${qs.map(qq => { const v = qq.scores[s.id]; return `<td class="${typeof v === 'number' ? flagFor(Math.min(1, v / qq.max), lv) : ''}"><input class="cellin" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="next" aria-label="${esc(s.name)}, ${fmtDate(qq.date)}" data-q="${qq.id}" data-s="${s.id}" value="${typeof v === 'number' ? v : ''}" placeholder="·"></td>`; }).join('')}${sumCells(x)}</tr>`; }).join('') || `<tr><td class="namecell" colspan="${qs.length + 5}">No students match "${esc(gbSearch)}".</td></tr>`}</tbody>
+    <tbody>${rows.map(s => { const x = stat(s.id, lv); return `<tr data-sid="${s.id}"><th class="sticky namecell" scope="row"><button class="namebtn" data-act="student" data-id="${s.id}">${avatar(s.name, 'sm')}<span>${esc(s.name)}</span></button></th>${qs.map(qq => { const v = qq.scores[s.id]; return `<td class="${typeof v === 'number' ? flagFor(Math.min(1, v / qq.max), lv) : ''}"><input class="cellin" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="next" aria-label="${esc(s.name)}, ${fmtDate(qq.date)}" data-q="${qq.id}" data-s="${s.id}" value="${typeof v === 'number' ? v : ''}" placeholder="Away"></td>`; }).join('')}${sumCells(x)}</tr>`; }).join('') || `<tr><td class="namecell" colspan="${qs.length + 5}">No students match.</td></tr>`}</tbody>
     <tfoot><tr><td class="sticky namecell">Class average</td>${qs.map(qq => `<td data-foot="${qq.id}">${colAvg(qq)}</td>`).join('')}<td class="sum" id="footLatest">${pct(classLatest(lv))}</td><td class="sum"></td><td class="sum"></td><td class="sum"></td></tr></tfoot>
   </table></div>
-  <div class="gb-help desktop-only"><span><kbd>Enter</kbd> next student</span><span><kbd>Tab</kbd> next quiz</span><span>Paste a column straight from Excel</span><span>Leave blank if away</span><span>Select a date to edit or delete a quiz</span></div>`
-  : `<div class="card gb-empty"><b>No ${lv.id} quizzes yet</b><span class="muted">Add a quiz to start a new column of scores.</span><button class="btn" data-act="addQuiz" style="margin-top:8px">${icon('plus')}Add ${lv.id} quiz</button></div>`}`;
+  <div class="gb-help desktop-only"><span><kbd>Enter</kbd> next student</span><span><kbd>Tab</kbd> next quiz</span><span>Paste a column straight from Excel</span><span>Select a date to edit or delete a quiz</span></div>`;
 }
 function sumCells(x) { return `<td class="sum" data-sum="latest">${x.n ? `<span class="pct ${x.flag}">${pct(x.latestPct)}</span>` : '<span class="subtle">·</span>'}</td><td class="sum" data-sum="best">${x.n ? pct(x.best) : ''}</td><td class="sum" data-sum="avg">${x.n ? pct(x.avg) : ''}</td><td class="sum" data-sum="flag">${badge(x.flag)}</td>`; }
 function colAvg(q) { const v = Object.values(q.scores); return v.length ? `${pct(v.reduce((a, b) => a + b, 0) / v.length / q.max)} <span class="subtle">(${v.length})</span>` : '<span class="subtle">·</span>'; }
@@ -359,36 +392,6 @@ function gridPaste(inp, text) {
   toast(`Pasted ${plural(n, 'score')}${skipped ? `, skipped ${skipped} that were not valid` : ''}.`, { label: 'Undo', fn: () => restoreSnap(snap) });
 }
 
-function students(arg) {
-  if (arg && (arg === 'all' || FLAG[arg])) stFilter = arg;
-  const c = cls(); if (!c.students.length) return needStudents('Students');
-  const E = everything(), q = stSearch.trim().toLowerCase();
-  let rows = E.all.filter(a => (stFilter === 'all' || a.ov === stFilter) && (!q || a.s.name.toLowerCase().includes(q) || a.s.group.toLowerCase().includes(q)));
-  const avgOf = a => { const v = Object.values(a.st).filter(x => x.n).map(x => x.latestPct); return v.length ? v.reduce((p, z) => p + z, 0) / v.length : -1; };
-  const lvVal = (a, id) => a.st[id].n ? a.st[id].latestPct : -1;
-  const cmp = {
-    name: (a, b) => a.s.name.localeCompare(b.s.name),
-    need: (a, b) => ORDER[a.ov] - ORDER[b.ov] || avgOf(a) - avgOf(b),
-    high: (a, b) => avgOf(b) - avgOf(a),
-    status: (a, b) => ORDER[a.ov] - ORDER[b.ov] || a.s.name.localeCompare(b.s.name),
-  }[stSort] || (stSort.startsWith('l:') ? (a, b) => lvVal(a, stSort.slice(2)) - lvVal(b, stSort.slice(2)) : null);
-  if (cmp) rows.sort((a, b) => cmp(a, b) * stDir);
-  const sh = (k, label, extra = '') => `<th class="${extra}" aria-sort="${stSort === k ? (stDir > 0 ? 'ascending' : 'descending') : 'none'}"><button class="sorth${stSort === k ? ' on' : ''}" data-act="sortBy" data-k="${k}">${label}${icon(stSort === k ? 'down' : 'sort', 'i' + (stSort === k && stDir > 0 ? ' flip' : ''))}</button></th>`;
-  const fl = k => `<button class="${stFilter === k ? 'on' : ''}" data-act="stFilter" data-f="${k}" aria-pressed="${stFilter === k}">${k === 'all' ? 'All' : FLAG[k]}<span class="n">${k === 'all' ? c.students.length : E.counts[k]}</span></button>`;
-  view.innerHTML = head('Students', `${plural(c.students.length, 'student')} in ${esc(c.name)}. Select a student to see their full history.`, `<button class="btn" data-act="addStudents">${icon('plus')}Add students</button>`) + `
-  <div class="gb-tools">
-    <div class="left"><div class="seg" aria-label="Filter by status">${['all', 'risk', 'track', 'high', 'none'].map(fl).join('')}</div></div>
-    <div class="right"><label class="search">${icon('search')}<span class="sr">Search students</span><input type="search" placeholder="Search name or group" value="${esc(stSearch)}" data-input="stSearch"></label>
-      <label class="sr" for="stSort">Sort</label><select id="stSort" data-change="stSort" style="width:auto"><option value="list"${stSort === 'list' ? ' selected' : ''}>Class list order</option><option value="name"${stSort === 'name' ? ' selected' : ''}>Name A to Z</option><option value="need"${stSort === 'need' ? ' selected' : ''}>Needs help first</option><option value="high"${stSort === 'high' ? ' selected' : ''}>Highest first</option></select></div>
-  </div>
-  <div class="card">${rows.length ? `
-    <div class="table-wrap desktop-table"><table class="t"><thead><tr>${sh('name', 'Student')}${state.levels.map(l => sh('l:' + l.id, l.id, 'c')).join('')}${sh('status', 'Status')}<th class="hide-md">Next step</th><th></th></tr></thead><tbody>
-      ${rows.map(a => `<tr class="click" data-act="student" data-id="${a.s.id}" tabindex="0"><td><span class="who">${avatar(a.s.name)}<span class="cell-name">${esc(a.s.name)}${a.s.group ? `<small>${esc(a.s.group)}</small>` : ''}</span></span></td>${state.levels.map(l => `<td class="c">${pctChip(a.st[l.id])}</td>`).join('')}<td>${badge(a.ov)}</td><td class="hide-md next">${esc(a.next)}</td><td class="chev">${icon('chev')}</td></tr>`).join('')}
-    </tbody></table></div>
-    <div class="mlist">${rows.map(a => `<button class="mrow" data-act="student" data-id="${a.s.id}"><span class="nm">${avatar(a.s.name, 'sm')}${esc(a.s.name)}</span>${badge(a.ov)}<span class="mp">${state.levels.map(l => { const x = a.st[l.id]; return `<span class="${x.flag}"><small>${l.id}</small>${x.n ? pct(x.latestPct) : '·'}</span>`; }).join('')}</span></button>`).join('')}</div>`
-  : `<div class="empty"><b>No matching students</b>Try another filter or search.</div>`}</div>`;
-}
-
 function renderDrawer() {
   const c = cls(), s = c.students.find(x => x.id === drawerSid); if (!s) { closeDrawer(); return; }
   const st = studentStats(s.id), ov = overall(st), next = nextStep(st);
@@ -403,17 +406,17 @@ function renderDrawer() {
 
 function enter(arg) {
   const c = cls(); if (!c.students.length) return needStudents('Enter scores');
-  if (arg && (!draft || draft.id !== arg)) { const q = c.quizzes.find(x => x.id === arg); if (q) draft = { id: q.id, level: q.level, date: q.date, max: q.max, scores: Object.fromEntries(Object.entries(q.scores).map(([k, v]) => [k, String(v)])) }; }
+  if (arg && (!draft || draft.id !== arg)) { const q = c.quizzes.find(x => x.id === arg); if (q) draft = { id: q.id, level: q.level, date: q.date, max: q.max, scores: Object.fromEntries(Object.entries(q.scores).map(([k, v]) => [k, String(v)])), away: Object.fromEntries(c.students.filter(s => typeof q.scores[s.id] !== 'number').map(s => [s.id, true])) }; }
   if (!arg && draft && draft.id) draft = null;
-  if (!draft) draft = { id: null, level: gbLevel, date: today(), max: level(gbLevel).max, scores: {} };
+  if (!draft) { const l0 = level(gbLevel) ? gbLevel : '0-5'; draft = { id: null, level: l0, date: today(), max: level(l0).max, scores: {}, away: {} }; }
   const lv = level(draft.level);
-  view.innerHTML = head(draft.id ? 'Edit quiz scores' : 'Enter scores', 'Pick the quiz, then type each score. Leave a score blank if the student was away.') + `
+  view.innerHTML = head(draft.id ? 'Edit quiz scores' : 'Enter scores', 'Pick the quiz, then give every student a score or tap Away.') + `
   <div class="card">
     <div class="qe-head">
       <div class="levelpick" role="radiogroup" aria-label="Quiz level">${state.levels.map(l => `<button class="lvl${l.id === lv.id ? ' on' : ''}" role="radio" aria-checked="${l.id === lv.id}" data-act="qeLevel" data-l="${l.id}"><b>${l.id}</b><span>out of ${l.max}</span></button>`).join('')}</div>
       <div class="qe-row"><label class="field">Quiz date<input type="date" value="${draft.date}" data-input="qeDate"></label><label class="field">Marked out of<input type="number" inputmode="numeric" min="1" max="500" value="${draft.max}" data-input="qeMax"></label></div>
     </div>
-    <div class="qe-list">${c.students.map((s, i) => `<div class="qe-item" data-sid="${s.id}"><label for="qe${i}">${esc(s.name)}</label><input id="qe${i}" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="${i === c.students.length - 1 ? 'done' : 'next'}" placeholder="Away" value="${esc(draft.scores[s.id] ?? '')}" data-input="qeScore"><span class="pct none" data-pc></span></div>`).join('')}</div>
+    <div class="qe-list">${c.students.map((s, i) => { const away = !!draft.away[s.id]; return `<div class="qe-item${away ? ' away' : ''}" data-sid="${s.id}"><label for="qe${i}">${avatar(s.name, 'sm')}<span>${esc(s.name)}</span></label><input id="qe${i}" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="${i === c.students.length - 1 ? 'done' : 'next'}" placeholder="${away ? 'Away' : 'Score'}" value="${away ? '' : esc(draft.scores[s.id] ?? '')}"${away ? ' disabled' : ''} data-input="qeScore" aria-label="${esc(s.name)} score"><button type="button" class="awaybtn" data-act="qeAway" aria-pressed="${away}">Away</button><span class="pct none" data-pc></span></div>`; }).join('')}</div>
   </div>
   <div class="savebar"><span id="qeInfo"></span><div style="display:flex;gap:8px">${draft.id ? '<a class="btn ghost" style="color:#fff" href="#/gradebook">Cancel</a>' : ''}<button class="btn brand" data-act="qeSave">${draft.id ? 'Save changes' : 'Save quiz'}</button></div></div>`;
   $$('.qe-item').forEach(qeRow); qeInfo();
@@ -421,23 +424,34 @@ function enter(arg) {
 function qeRow(row) {
   const inp = $('input', row), pc = $('[data-pc]', row), raw = inp.value.trim(), lv = level(draft.level);
   inp.classList.remove('bad'); pc.className = 'pct none'; pc.textContent = '';
-  if (raw === '') return;
+  if (row.classList.contains('away') || raw === '') return;
   const v = Number(raw);
   if (!/^\d+(\.\d+)?$/.test(raw) || v > draft.max) { inp.classList.add('bad'); pc.className = 'pct risk'; pc.textContent = `Max ${draft.max}`; return; }
   const p = v / draft.max; pc.className = 'pct ' + flagFor(p, lv); pc.textContent = pct(p);
 }
-function qeInfo() { const n = Object.values(draft.scores).filter(v => String(v).trim() !== '').length; const el = $('#qeInfo'); if (el) el.textContent = `${n} of ${cls().students.length} entered`; }
-function qeSave() {
+function qeCounts() { const c = cls(); let n = 0, a = 0; for (const s of c.students) { if (draft.away[s.id]) a++; else if (String(draft.scores[s.id] ?? '').trim() !== '') n++; } return { n, a, left: c.students.length - n - a }; }
+function qeInfo() { const k = qeCounts(), el = $('#qeInfo'); if (el) el.textContent = `${k.n} scored, ${k.a} away${k.left ? `, ${k.left} to go` : ''}`; }
+function qeAway(row) {
+  const sid = row.dataset.sid, on = !draft.away[sid], inp = $('input', row);
+  if (on) { draft.away[sid] = true; delete draft.scores[sid]; inp.value = ''; inp.disabled = true; inp.placeholder = 'Away'; }
+  else { delete draft.away[sid]; inp.disabled = false; inp.placeholder = 'Score'; }
+  row.classList.toggle('away', on); $('.awaybtn', row).setAttribute('aria-pressed', on);
+  qeRow(row); qeInfo();
+  if (!on) inp.focus(); else { const all = $$('.qe-item input:not([disabled])'), nx = all.find(x => x.compareDocumentPosition(inp) & Node.DOCUMENT_POSITION_PRECEDING); if (nx && !nx.value) nx.focus({ preventScroll: true }); }
+}
+async function qeSave() {
   const c = cls(), scores = {}; let bad = false;
-  for (const s of c.students) { const raw = String(draft.scores[s.id] ?? '').trim(); if (raw === '') continue; const v = Number(raw); if (!/^\d+(\.\d+)?$/.test(raw) || v > draft.max) { bad = true; continue; } scores[s.id] = v; }
+  for (const s of c.students) { if (draft.away[s.id]) continue; const raw = String(draft.scores[s.id] ?? '').trim(); if (raw === '') continue; const v = Number(raw); if (!/^\d+(\.\d+)?$/.test(raw) || v > draft.max) { bad = true; continue; } scores[s.id] = v; }
   if (bad) { toast(`Fix the scores marked in red. Each must be from 0 to ${draft.max}.`, null, 'warn'); $('.qe-item input.bad')?.focus(); return; }
   if (!Object.keys(scores).length) { toast('Enter at least one score before saving.', null, 'warn'); return; }
+  const left = qeCounts().left;
+  if (left && !(await confirmBox(`${plural(left, 'student has', 'students have')} no score`, 'Mark them as away and save the quiz? You can add their scores later in the gradebook.', 'Mark away and save', false))) return;
   let id = draft.id;
   if (id) { const q = c.quizzes.find(x => x.id === id); Object.assign(q, { level: draft.level, date: draft.date, max: draft.max, scores }); }
   else { id = uid(); c.quizzes.push({ id, level: draft.level, date: draft.date, max: draft.max, created: Date.now(), scores }); }
   const lvId = draft.level, was = draft.id; draft = null; save();
   const risk = c.students.filter(s => stat(s.id, level(lvId)).flag === 'risk').length;
-  toast(`${was ? 'Changes saved' : `${lvId} quiz saved`}. ${risk ? `${risk} at risk on ${lvId}.` : `Nobody at risk on ${lvId}.`}`, { label: 'View gradebook', fn: () => { gbLevel = lvId; location.hash = '#/gradebook/' + lvId; } });
+  toast(`${was ? 'Changes saved' : `${lvId} quiz saved`}. ${risk ? `${risk} at risk on ${lvId}.` : `Nobody at risk on ${lvId}.`}`, { label: 'View in gradebook', fn: () => { gbLevel = lvId; location.hash = '#/gradebook/' + lvId; } });
   location.hash = '#/overview';
 }
 
@@ -486,7 +500,7 @@ function settings() {
       <div class="card-body lvrows">${state.levels.map(l => `<div class="lvrow" data-l="${l.id}"><b>${l.id} <span class="small muted">${l.note}</span></b><label>Out of<input type="number" inputmode="numeric" value="${l.max}" data-input="lMax"></label><label>At risk below %<input type="number" inputmode="numeric" value="${l.risk}" data-input="lRisk"></label><label>High from %<input type="number" inputmode="numeric" value="${l.high}" data-input="lHigh"></label></div>`).join('')}</div></section>
     <section class="card" id="s-data"><div class="card-head"><div><h2>Data and privacy</h2><p>Everything is stored in this browser on this device. Nothing is sent to a server.</p></div></div><div class="card-body stack">
       <dl class="kv"><dt>Stored</dt><dd>${memoryOnly ? 'Not saved: this browser is blocking storage. Back up before closing the tab.' : 'This browser, this device'}</dd><dt>Classes</dt><dd>${state.classes.length}</dd><dt>Last saved</dt><dd>${lastSaved ? lastSaved.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }) : 'Not changed this session'}</dd></dl>
-      <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn secondary" data-act="backup">${icon('download')}Back up</button><button class="btn secondary" data-act="restore">${icon('upload')}Restore</button>${state.classes.some(k => k.demo) ? `<button class="btn secondary" data-act="removeDemo">Remove demo data</button>` : `<button class="btn secondary" data-act="demo">Load demo class</button>`}<button class="btn secondary" style="color:var(--risk)" data-act="wipe">${icon('trash')}Delete all data</button></div>
+      <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn secondary" data-act="backup">${icon('download')}Back up</button><button class="btn secondary" data-act="restore">${icon('upload')}Restore</button>${demoSwitch('Demo data')}<button class="btn secondary" style="color:var(--risk)" data-act="wipe">${icon('trash')}Delete all data</button></div>
       <input type="file" id="restoreFile" accept="application/json,.json" hidden>
     </div></section>
     <section class="card" id="s-about"><div class="card-head"><div><h2>About</h2></div></div><div class="card-body"><dl class="kv"><dt>Version</dt><dd>${esc(window.APP_VERSION || 'dev')}</dd><dt>Curriculum</dt><dd><a href="#/help">Australian Curriculum v9 links</a></dd><dt>Source</dt><dd><a href="${REPO_URL}" target="_blank" rel="noopener">GitHub</a></dd></dl></div></section>
@@ -520,6 +534,8 @@ function help() {
 }
 function more() {
   view.innerHTML = head('More') + `<div class="card list morelist">
+    <button class="li" data-act="addStudents"><span class="li-main"><b>Add students</b><span>Type or paste names into ${esc(cls().name)}</span></span><span></span><span class="chev">${icon('chev')}</span></button>
+    <div class="li static"><span class="li-main"><b>Demo data</b><span>${demoOn() ? 'On: a made-up class to explore' : 'Off'}</span></span>${demoSwitch('')}<span></span></div>
     <a class="li" href="#/reports"><span class="li-main"><b>Reports &amp; export</b><span>Print, Excel, CSV, backup</span></span><span></span><span class="chev">${icon('chev')}</span></a>
     <a class="li" href="#/settings"><span class="li-main"><b>Settings</b><span>Class details, classes, flag cut-offs</span></span><span></span><span class="chev">${icon('chev')}</span></a>
     <a class="li" href="#/help"><span class="li-main"><b>Help &amp; curriculum</b><span>How flags work, V9 links</span></span><span></span><span class="chev">${icon('chev')}</span></a>
@@ -544,7 +560,7 @@ function newClassDialog() {
   openDialog(`<h2>New class</h2><label class="field">Class name<input type="text" id="ncName" autofocus placeholder="5B"></label><label class="field">Teacher (optional)<input type="text" id="ncTeacher"></label><div class="dlg-actions"><button class="btn secondary" data-act="closeDialog">Cancel</button><button class="btn" data-act="newClassGo">Create class</button></div>`);
 }
 function classMenu(anchor) {
-  openMenu(anchor, `<div class="mh">Switch class</div>${state.classes.map(k => `<button role="menuitemradio" aria-checked="${k.id === state.activeId}" data-act="switchClass" data-id="${k.id}">${icon('class')}<span>${esc(k.name)}<span class="subtle small"> ${k.students.length}</span></span>${k.id === state.activeId ? `<span class="tick">${icon('check')}</span>` : ''}</button>`).join('')}<div class="sep"></div><button data-act="newClass">${icon('plus')}New class</button>${state.classes.some(k => k.demo) ? `<button data-act="removeDemo">${icon('trash')}Remove demo data</button>` : ''}<a href="#/settings" data-act="closeMenu">${icon('settings')}Manage classes</a>`);
+  openMenu(anchor, `<div class="mh">Switch class</div>${state.classes.map(k => `<button role="menuitemradio" aria-checked="${k.id === state.activeId}" data-act="switchClass" data-id="${k.id}">${icon('class')}<span>${esc(k.name)}<span class="subtle small"> ${k.students.length}</span></span>${k.id === state.activeId ? `<span class="tick">${icon('check')}</span>` : ''}</button>`).join('')}<div class="sep"></div><button data-act="newClass">${icon('plus')}New class</button><button data-act="addStudents">${icon('users')}Add students</button><a href="#/settings" data-act="closeMenu">${icon('settings')}Manage classes</a>`);
 }
 
 /* ---------- sharing ---------- */
@@ -659,25 +675,40 @@ function demoClass(levels = state.levels) {
   return k;
 }
 
+function loadDemo() {
+  const k = demoClass(), exists = state.classes.find(x => x.id === k.id);
+  if (exists) Object.assign(exists, k); else if (state.classes.every(x => !x.students.length)) state.classes = [k]; else state.classes.push(k);
+  state.activeId = k.id; draft = null; closeMenu(); save(); location.hash = '#/overview'; render(); toast('Demo data is on.');
+}
+function removeDemo() {
+  const snap = snapshot(); closeMenu();
+  state.classes = state.classes.filter(x => !x.demo); if (!state.classes.length) state.classes = [newClass()];
+  if (!state.classes.some(x => x.id === state.activeId)) state.activeId = state.classes[0].id;
+  draft = null; closeDrawer(); save(); location.hash = '#/overview'; render();
+  toast('Demo data is off. Add your students to get started.', { label: 'Undo', fn: () => restoreSnap(snap) });
+}
+
 /* ---------- routing ---------- */
-const TITLES = { overview: 'Overview', gradebook: 'Gradebook', students: 'Students', enter: 'Enter scores', reports: 'Reports & export', report: 'Class report', settings: 'Settings', help: 'Help & curriculum', more: 'More' };
+const TITLES = { overview: 'Overview', gradebook: 'Gradebook', enter: 'Enter scores', reports: 'Reports & export', report: 'Class report', settings: 'Settings', help: 'Help & curriculum', more: 'More' };
 function updateChrome() {
   const c = cls(), E = c.students.length ? everything() : null;
   $('#sideClass').textContent = c.name; $('#mClass').textContent = c.name;
   const rc = $('#riskCount'); if (E && E.counts.risk) { rc.hidden = false; rc.textContent = E.counts.risk; } else rc.hidden = true;
   $('#crumbs').innerHTML = `<span>${esc(c.name)}</span><span aria-hidden="true">/</span><b>${esc(TITLES[page] || '')}</b>`;
+  $$('[data-act="toggleDemo"]').forEach(b => b.setAttribute('aria-checked', demoOn()));
   const who = c.teacher || 'Teacher';
   $('#me').innerHTML = `${avatar(who)}<span><b>${esc(who)}</b><small>${esc(c.name)}, Year ${esc(c.year)}</small></span>`;
 }
 function render() { renderPage(); if (drawerSid) renderDrawer(); }
 function renderPage() {
-  const h = location.hash.replace(/^#\/?/, ''), [name, arg] = h.split('/');
+  const h = location.hash.replace(/^#\/?/, ''); let [name, arg] = h.split('/');
+  if (name === 'students') { gbLevel = 'all'; stFilter = arg && (arg === 'all' || FLAG[arg]) ? arg : 'all'; history.replaceState(null, '', '#/gradebook/all'); name = 'gradebook'; arg = 'all'; }
   page = TITLES[name] ? name : 'overview';
   const navKey = page === 'report' ? 'reports' : page;
   $$('[data-nav]').forEach(n => { const on = n.dataset.nav === navKey || (n.dataset.nav === 'more' && ['reports', 'settings', 'help'].includes(navKey) && n.classList.contains('tab')); n.classList.toggle('on', on); if (on) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
   closeMenu();
-  ({ overview, gradebook, students, enter, reports, report, settings, help, more })[page](arg);
-  if (cls().demo) view.insertAdjacentHTML('afterbegin', `<div class="demo-banner no-print" role="note"><div><b>You're exploring a demo class.</b> <span class="long">The students and scores are made up, so try anything. When you're ready, remove the demo and add your own class.</span><span class="short">Made-up students, so try anything.</span></div><button class="btn" data-act="removeDemo">${icon('trash')}Remove demo<span class="long"> data</span></button></div>`);
+  ({ overview, gradebook, enter, reports, report, settings, help, more })[page](arg);
+  if (cls().demo && page !== 'report') view.insertAdjacentHTML('afterbegin', `<div class="demo-banner no-print" role="note"><div><b>Demo data is on.</b> <span class="long">These students and scores are made up, so try anything. Turn it off to start your own class.</span><span class="short">Made-up students, try anything.</span></div>${demoSwitch('Demo data')}</div>`);
   updateChrome();
   document.title = `${TITLES[page]}: Times Tables Tracker`;
 }
@@ -699,7 +730,7 @@ document.addEventListener('click', async e => {
   else if (act === 'closeDrawer') closeDrawer();
   else if (act === 'gsStudent') { gsClose(); openDrawer(el.dataset.id); }
   else if (act === 'gsClose') gsClose();
-  else if (act === 'mSearch') { setTimeout(() => $('[data-input="stSearch"]')?.focus(), 120); }
+  else if (act === 'mSearch') { gbLevel = 'all'; setTimeout(() => $('[data-input="gbSearch"]')?.focus(), 150); }
   else if (act === 'classMenu') { if (menu.hidden) classMenu(el); else closeMenu(); }
   else if (act === 'share') shareDialog();
   else if (act === 'print') print();
@@ -723,7 +754,7 @@ document.addEventListener('click', async e => {
     const snap = snapshot(); c.students = c.students.filter(x => x !== s); c.quizzes.forEach(q => delete q.scores[s.id]); save(); closeDrawer(); render();
     toast(`${s.name} removed.`, { label: 'Undo', fn: () => restoreSnap(snap) });
   }
-  else if (act === 'gbLevel') { gbLevel = el.dataset.l; location.hash = '#/gradebook/' + gbLevel; }
+  else if (act === 'gbLevel') { gbLevel = el.dataset.l; stFilter = 'all'; location.hash = '#/gradebook/' + gbLevel; }
   else if (act === 'addQuiz') addQuizDialog();
   else if (act === 'addQuizGo') {
     const lv = level($('#aqLevel').value), max = clampNum($('#aqMax').value, 1, 500, lv.max), date = $('#aqDate').value || today();
@@ -740,9 +771,10 @@ document.addEventListener('click', async e => {
     const snap = snapshot(); c.quizzes = c.quizzes.filter(x => x !== q); save(); render(); toast('Quiz deleted.', { label: 'Undo', fn: () => restoreSnap(snap) });
   }
   else if (act === 'sortBy') { const k = el.dataset.k; if (stSort === k) stDir = -stDir; else { stSort = k; stDir = 1; } render(); }
-  else if (act === 'stFilter') { stFilter = el.dataset.f; location.hash = '#/students/' + stFilter; }
+  else if (act === 'stFilter') { stFilter = el.dataset.f; render(); }
   else if (act === 'qeLevel') { const lv = level(el.dataset.l); if (draft.max === level(draft.level).max) draft.max = lv.max; draft.level = lv.id; enter(draft.id); }
   else if (act === 'qeSave') qeSave();
+  else if (act === 'qeAway') qeAway(el.closest('.qe-item'));
   else if (act === 'newClass') { closeMenu(); newClassDialog(); }
   else if (act === 'newClassGo') { const name = $('#ncName').value.trim(); if (!name) { $('#ncName').focus(); return; } const k = newClass(name.slice(0, 60)); k.teacher = $('#ncTeacher').value.trim().slice(0, 60); state.classes.push(k); state.activeId = k.id; draft = null; save(); closeDialog(); location.hash = '#/overview'; render(); toast(`${k.name} created.`); }
   else if (act === 'switchClass') { state.activeId = el.dataset.id; draft = null; closeMenu(); closeDrawer(); save(); render(); toast(`Switched to ${cls().name}.`); }
@@ -752,19 +784,10 @@ document.addEventListener('click', async e => {
     const snap = snapshot(); state.classes = state.classes.filter(x => x !== k); if (!state.classes.length) state.classes = [newClass()]; if (state.activeId === k.id) state.activeId = state.classes[0].id; save(); render();
     toast(`${k.name} deleted.`, { label: 'Undo', fn: () => restoreSnap(snap) });
   }
-  else if (act === 'removeDemo') {
-    const snap = snapshot(); closeMenu();
-    state.classes = state.classes.filter(x => !x.demo); if (!state.classes.length) state.classes = [newClass()];
-    if (!state.classes.some(x => x.id === state.activeId)) state.activeId = state.classes[0].id;
-    draft = null; closeDrawer(); save(); location.hash = '#/overview'; render();
-    toast('Demo data removed. Add your students to get started.', { label: 'Undo', fn: () => restoreSnap(snap) });
-  }
+  else if (act === 'toggleDemo') { if (demoOn()) removeDemo(); else loadDemo(); }
+  else if (act === 'removeDemo') removeDemo();
   else if (act === 'resetLevels') { state.levels = structuredClone(DEFAULT_LEVELS); save(); render(); toast('Cut-offs reset to defaults.'); }
-  else if (act === 'demo') {
-    const k = demoClass(), exists = state.classes.find(x => x.id === k.id);
-    if (exists) Object.assign(exists, k); else if (state.classes.every(x => !x.students.length)) state.classes = [k]; else state.classes.push(k);
-    state.activeId = k.id; draft = null; save(); location.hash = '#/overview'; render(); toast('Demo class loaded. Your other classes are not changed.');
-  }
+  else if (act === 'demo') loadDemo();
   else if (act === 'wipe') { if (await confirmBox('Delete all data?', `This deletes ${plural(state.classes.length, 'class', 'classes')} from this device. Back up first if you might need them.`, 'Delete everything')) { const snap = snapshot(); state = blank(); draft = null; save(); location.hash = '#/overview'; render(); toast('All data deleted.', { label: 'Undo', fn: () => restoreSnap(snap) }); } }
   else if (act === 'xlsx') exportXlsx();
   else if (act === 'csv') exportCsv();
@@ -787,7 +810,7 @@ document.addEventListener('keydown', e => {
     else if (e.key === 'Escape') t.blur();
     return;
   }
-  if (e.key === 'Enter' && t.matches('.qe-item input')) { e.preventDefault(); const all = $$('.qe-item input'), n = all[all.indexOf(t) + 1]; if (n) { n.focus(); n.select(); } else { t.blur(); $('[data-act="qeSave"]')?.focus(); } }
+  if (e.key === 'Enter' && t.matches('.qe-item input')) { e.preventDefault(); const all = $$('.qe-item input:not([disabled])'), n = all[all.indexOf(t) + 1]; if (n) { n.focus(); n.select(); } else { t.blur(); $('[data-act="qeSave"]')?.focus(); } }
   if (e.key === 'Enter' && t.id === 'ncName') { e.preventDefault(); $('[data-act="newClassGo"]').click(); }
 });
 document.addEventListener('focusin', e => { if (e.target.matches('.cellin')) e.target.select(); });
@@ -802,8 +825,8 @@ document.addEventListener('input', e => {
   const t = e.target, k = t.dataset.input, c = cls();
   if (t.matches('.cellin')) { cellInput(t); return; }
   if (!k) return;
-  if (k === 'gbSearch' || k === 'stSearch') { if (k === 'gbSearch') gbSearch = t.value; else stSearch = t.value; clearTimeout(searchT); searchT = setTimeout(() => { const pos = t.selectionStart; render(); const n = $(`[data-input="${k}"]`); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 160); }
-  else if (k === 'qeScore') { const row = t.closest('.qe-item'); draft.scores[row.dataset.sid] = t.value; qeRow(row); qeInfo(); }
+  if (k === 'gbSearch') { gbSearch = t.value; clearTimeout(searchT); searchT = setTimeout(() => { const pos = t.selectionStart; render(); const n = $(`[data-input="${k}"]`); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 160); }
+  else if (k === 'qeScore') { const row = t.closest('.qe-item'); draft.scores[row.dataset.sid] = t.value; delete draft.away[row.dataset.sid]; qeRow(row); qeInfo(); }
   else if (k === 'qeDate') draft.date = t.value || today();
   else if (k === 'qeMax') { draft.max = clampNum(t.value, 1, 500, level(draft.level).max); $$('.qe-item').forEach(qeRow); }
   else if (k === 'cName') { if (t.value.trim()) { c.name = t.value.trim().slice(0, 60); save(); } }

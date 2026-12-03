@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Times Tables Tracker: Year 5 multiplication gradebook</title>
 <meta name="description" content="A gradebook for Year 5 times tables quizzes (0-5, 0-10, 0-12, 0-15). Flags students at risk or high performing, suggests next steps and links to the Australian Curriculum v9. Data stays on your device.">
-<meta name="theme-color" content="#13213F">
+<meta name="theme-color" content="#F4F6F9">
+<meta name="color-scheme" content="light">
 <link rel="canonical" href="https://ashley-pettit.github.io/times-tables-tracker/">
 
 <meta property="og:type" content="website">
@@ -37,7 +38,7 @@
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="logo" viewBox="0 0 40 40"><rect x="1" y="1" width="38" height="38" rx="9" fill="#1C2C4F"/><rect x="7" y="7" width="12" height="12" rx="2" fill="#FFD43B"/><rect x="7" y="7" width="20" height="20" rx="3" fill="none" stroke="#7FA8F5" stroke-width="2"/><rect x="7" y="7" width="26" height="26" rx="4" fill="none" stroke="#F7F9FC" stroke-width="2" stroke-dasharray="3 3"/></symbol>
+  <symbol id="logo" viewBox="0 0 40 40"><rect width="40" height="40" rx="10" fill="#FFD43B"/><path d="M13.5 13.5l13 13M26.5 13.5l-13 13" stroke="#13213F" stroke-width="4.6" stroke-linecap="round"/></symbol>
   <symbol id="i-overview" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="8" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/><rect x="3.5" y="14.5" width="7" height="6" rx="1.5"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M3.5 9.2h17M3.5 14.8h17M9.2 3.5v17"/></symbol>
   <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c.6-3.4 3-5.3 6-5.3s5.4 1.9 6 5.3M15.5 5a3 3 0 0 1 0 6M17.5 14.5c1.8.6 3 2.2 3.4 5"/></symbol>
@@ -78,12 +79,13 @@
     <nav id="sideNav" aria-label="Pages">
       <a class="nav" href="#/overview" data-nav="overview"><svg class="i"><use href="#i-overview"/></svg>Overview<span class="count" id="riskCount" hidden></span></a>
       <a class="nav" href="#/gradebook" data-nav="gradebook"><svg class="i"><use href="#i-grid"/></svg>Gradebook</a>
-      <a class="nav" href="#/students" data-nav="students"><svg class="i"><use href="#i-users"/></svg>Students</a>
       <a class="nav" href="#/enter" data-nav="enter"><svg class="i"><use href="#i-pen"/></svg>Enter scores</a>
       <div class="navgroup">Manage</div>
+      <button class="nav" data-act="addStudents"><svg class="i"><use href="#i-users"/></svg>Add students</button>
       <a class="nav" href="#/reports" data-nav="reports"><svg class="i"><use href="#i-report"/></svg>Reports &amp; export</a>
       <a class="nav" href="#/settings" data-nav="settings"><svg class="i"><use href="#i-settings"/></svg>Settings</a>
       <a class="nav" href="#/help" data-nav="help"><svg class="i"><use href="#i-help"/></svg>Help &amp; curriculum</a>
+      <button type="button" class="nav navswitch" role="switch" aria-checked="true" data-act="toggleDemo"><svg class="i"><use href="#i-star"/></svg>Demo data<span class="sw-track"><i></i></span></button>
     </nav>
     <div class="side-foot"><div class="me" id="me"></div><span class="lockline"><svg class="i"><use href="#i-lock"/></svg>Data stays on this device</span><span id="version"></span></div>
   </aside>
@@ -93,7 +95,7 @@
       <div class="crumbs desktop-only" id="crumbs"></div>
       <div class="gsearch desktop-only" id="gsearch"><svg class="i"><use href="#i-search"/></svg><input type="search" id="gsInput" placeholder="Search students" autocomplete="off" aria-label="Search students" aria-controls="gsResults" aria-expanded="false"><kbd id="gsKey">Ctrl K</kbd><div class="gs-results" id="gsResults" role="listbox" hidden></div></div>
       <span class="saved desktop-only" id="saved" hidden>Saved</span>
-      <a class="btn secondary icon mobile-only" href="#/students" data-act="mSearch" aria-label="Search students"><svg class="i"><use href="#i-search"/></svg></a>
+      <a class="btn secondary icon mobile-only" href="#/gradebook/all" data-act="mSearch" aria-label="Search students"><svg class="i"><use href="#i-search"/></svg></a>
       <button class="btn secondary" data-act="share" aria-label="Share"><svg class="i"><use href="#i-share"/></svg><span class="desktop-only">Share</span></button>
       <a class="btn desktop-only" href="#/enter"><svg class="i"><use href="#i-plus"/></svg>Enter scores</a>
     </header>
@@ -104,7 +106,6 @@
   <a class="tab" href="#/overview" data-nav="overview"><svg class="i"><use href="#i-overview"/></svg>Overview</a>
   <a class="tab" href="#/gradebook" data-nav="gradebook"><svg class="i"><use href="#i-grid"/></svg>Gradebook</a>
   <a class="tab" href="#/enter" data-nav="enter"><span class="bubble"><svg class="i"><use href="#i-plus"/></svg></span>Scores</a>
-  <a class="tab" href="#/students" data-nav="students"><svg class="i"><use href="#i-users"/></svg>Students</a>
   <a class="tab" href="#/more" data-nav="more"><svg class="i"><use href="#i-more"/></svg>More</a>
 </nav>
 <div class="scrim" id="scrim"></div>
