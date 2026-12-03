@@ -1,24 +1,21 @@
 # Times Tables Tracker
 
-A free web app for tracking Year 5 times tables quizzes.
+A free gradebook for Year 5 times tables quizzes.
 
 **Open the app:** https://ashley-pettit.github.io/times-tables-tracker/
 
 ## What it does
 
-- Tracks four quiz levels: 0-5, 0-10, 0-12 and 0-15 times tables.
-- Flags each student as At risk, On track or High performing from their latest score.
-- Shows the class on a 16 x 16 times table grid, one outlined square per quiz level.
-- Suggests a next step for each student, linked to Australian Curriculum v9 codes.
-- Exports results to Excel, and includes a blank Excel tracker with the same logic.
-- Share button with a link preview image and QR code, plus a private link to move a class to another device.
+- **Overview:** headline numbers, results by quiz level, and lists of students who need attention or are high performing.
+- **Gradebook:** students down the side, quizzes across the top. Type scores straight into the grid, move with Enter, Tab and the arrow keys, or paste a column from Excel.
+- **Students:** search, filter by status, and open any student for their full history, a chart per level and a suggested next step.
+- **Enter scores:** a quick list for entering a whole quiz, built for phones.
+- **Reports & export:** printable class report (or PDF), Excel workbook, CSV, blank Excel tracker, backup and restore.
+- **Settings:** several classes per device, flag cut-offs, data and privacy.
+- **Share:** link preview image, QR code, and a private link to move a class to another device.
+- Undo for deletes and pastes. Works on phones, tablets and desktops, in light and dark mode.
 
-## Privacy
-
-Student names and scores are stored only in the browser on the teacher's device (localStorage).
-Nothing is sent to a server. Use Settings to back up, restore or delete the data.
-
-## Defaults
+## Quiz levels and default flags
 
 | Level | Usually out of | At risk below | High performing from | V9 anchor |
 |-------|----------------|---------------|----------------------|-----------|
@@ -27,11 +24,14 @@ Nothing is sent to a server. Use Settings to back up, restore or delete the data
 | 0-12  | 50             | 60%           | 90%                  | AC9M5A01, AC9M5N06 |
 | 0-15  | 40             | off           | 85%                  | AC9M5N02 (extension) |
 
-All of these can be changed in Settings.
+Flags use each student's latest score. Overall status is At risk if at risk at any level, High performing if strong on 0-12 or 0-15 with no risk flags, otherwise On track. Cut-offs can be changed in Settings.
+
+## Privacy
+
+Student names and scores are stored only in the browser on the teacher's device (localStorage). Nothing is sent to a server, and there are no accounts or tracking.
 
 ## Tech
 
-Plain HTML, CSS and JavaScript. No build step, no accounts, no tracking.
-Fonts (Gabarito, Figtree) and libraries (SheetJS, qrcode-generator) are bundled in the repo.
+Plain HTML, CSS and JavaScript with no build step. Fonts (Figtree, Gabarito) and libraries (SheetJS, qrcode-generator) are bundled in the repo.
 
 Curriculum summaries are based on the Australian Curriculum v9.0, (c) ACARA, CC BY 4.0.

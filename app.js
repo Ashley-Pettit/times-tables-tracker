@@ -1,19 +1,21 @@
-/* Times Tables Tracker. All data stays in this browser (localStorage). */
+/* Times Tables Tracker. A gradebook for Year 5 times tables quizzes.
+   All data stays in this browser (localStorage). No accounts, no server. */
 (() => {
 'use strict';
 
-const KEY = 'ttt.v1';
+const KEY = 'ttt.v2', OLD_KEY = 'ttt.v1';
 const APP_URL = 'https://ashley-pettit.github.io/times-tables-tracker/';
-const FLAG = { risk: 'At risk', track: 'On track', high: 'High performing', none: 'Not yet assessed' };
+const REPO_URL = 'https://github.com/Ashley-Pettit/times-tables-tracker';
+const FLAG = { risk: 'At risk', track: 'On track', high: 'High performing', none: 'Not assessed' };
+const ORDER = { risk: 0, track: 1, high: 2, none: 3 };
 const DEFAULT_LEVELS = [
   { id: '0-5', top: 5, max: 50, risk: 80, high: 96, code: 'AC9M3A03', note: 'Year 3 facts' },
   { id: '0-10', top: 10, max: 50, risk: 70, high: 94, code: 'AC9M4A02', note: 'Year 4 facts' },
-  { id: '0-12', top: 12, max: 50, risk: 60, high: 90, code: 'AC9M5A01, AC9M5N06', note: 'Year 5 consolidation' },
+  { id: '0-12', top: 12, max: 50, risk: 60, high: 90, code: 'AC9M5A01, AC9M5N06', note: 'Year 5 practice' },
   { id: '0-15', top: 15, max: 40, risk: 0, high: 85, code: 'AC9M5N02', note: 'Extension' },
 ];
-const EXAMPLE = { '0-5': { high: 20, track: 3, risk: 1 }, '0-10': { high: 13, track: 9, risk: 2 }, '0-12': { high: 7, track: 13, risk: 4 }, '0-15': { high: 2, track: 14, none: 8 } };
-const RANGE = { '0-5': [0, 5], '0-10': [6, 10], '0-12': [11, 12], '0-15': [13, 15] };
 
+/* ---------- helpers ---------- */
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -21,44 +23,76 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const pct = v => (v == null || isNaN(v)) ? '' : Math.round(v * 100) + '%';
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const fmtDate = iso => { if (!iso) return ''; const d = new Date(iso + 'T00:00:00'); return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : '2-digit' }); };
+const fmtLong = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+const clampNum = (v, lo, hi, d) => { v = Number(v); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+const icon = (id, cls = 'i') => `<svg class="${cls}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+const plural = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`;
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ---------- state ---------- */
-const blank = () => ({ v: 1, className: '', teacher: '', levels: structuredClone(DEFAULT_LEVELS), students: [], quizzes: [] });
-let memoryOnly = false;
-function normalise(s) {
-  const b = blank();
-  if (!s || typeof s !== 'object') return b;
-  b.className = String(s.className || '').slice(0, 60);
-  b.teacher = String(s.teacher || '').slice(0, 60);
-  if (Array.isArray(s.levels)) b.levels = b.levels.map(d => {
-    const m = s.levels.find(x => x && (x.id === d.id || (d.id === '0-10' && x.id === '0-9'))) || {};
+const newClass = (name = 'My class') => ({ id: uid(), name, teacher: '', year: '5', students: [], quizzes: [], created: Date.now() });
+const blank = () => { const c = newClass(); return { v: 2, levels: structuredClone(DEFAULT_LEVELS), classes: [c], activeId: c.id }; };
+function normLevels(src) {
+  return DEFAULT_LEVELS.map(d => {
+    const m = (Array.isArray(src) ? src : []).find(x => x && (x.id === d.id || (d.id === '0-10' && x.id === '0-9'))) || {};
     return { ...d, max: clampNum(m.max, 1, 500, d.max), risk: clampNum(m.risk, 0, 100, d.risk), high: clampNum(m.high, 0, 100, d.high) };
   });
-  if (Array.isArray(s.students)) b.students = s.students.filter(x => x && x.id && x.name).slice(0, 200).map(x => ({ id: String(x.id), name: String(x.name).slice(0, 60), group: String(x.group || '').slice(0, 40) }));
-  const ids = new Set(b.students.map(x => x.id));
-  if (Array.isArray(s.quizzes)) b.quizzes = s.quizzes.map(q => q && q.level === '0-9' ? { ...q, level: '0-10' } : q).filter(q => q && b.levels.some(l => l.id === q.level)).slice(0, 2000).map(q => {
+}
+function normClass(c, levels) {
+  const out = newClass();
+  if (!c || typeof c !== 'object') return out;
+  out.id = String(c.id || uid()); out.name = String(c.name || c.className || 'My class').slice(0, 60);
+  out.teacher = String(c.teacher || '').slice(0, 60); out.year = String(c.year || '5').slice(0, 4); out.created = Number(c.created) || Date.now();
+  if (Array.isArray(c.students)) out.students = c.students.filter(x => x && x.id && x.name).slice(0, 300).map(x => ({ id: String(x.id), name: String(x.name).slice(0, 60), group: String(x.group || '').slice(0, 40) }));
+  const ids = new Set(out.students.map(x => x.id));
+  if (Array.isArray(c.quizzes)) out.quizzes = c.quizzes.map(q => q && q.level === '0-9' ? { ...q, level: '0-10' } : q).filter(q => q && levels.some(l => l.id === q.level)).slice(0, 3000).map(q => {
     const scores = {};
     for (const [k, v] of Object.entries(q.scores || {})) if (ids.has(k) && typeof v === 'number' && isFinite(v) && v >= 0) scores[k] = v;
-    return { id: String(q.id || uid()), level: q.level, date: /^\d{4}-\d{2}-\d{2}$/.test(q.date) ? q.date : today(), max: clampNum(q.max, 1, 500, b.levels.find(l => l.id === q.level).max), created: Number(q.created) || 0, scores };
+    return { id: String(q.id || uid()), level: q.level, date: /^\d{4}-\d{2}-\d{2}$/.test(q.date) ? q.date : today(), max: clampNum(q.max, 1, 500, levels.find(l => l.id === q.level).max), created: Number(q.created) || 0, scores };
   });
-  return b;
+  return out;
 }
-function clampNum(v, lo, hi, dflt) { v = Number(v); return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : dflt; }
-function load() { try { const raw = localStorage.getItem(KEY); return raw ? normalise(JSON.parse(raw)) : blank(); } catch (e) { memoryOnly = true; return blank(); } }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { memoryOnly = true; } }
+function normalise(s) {
+  if (!s || typeof s !== 'object') return blank();
+  const levels = normLevels(s.levels);
+  let classes;
+  if (Array.isArray(s.classes)) classes = s.classes.map(c => normClass(c, levels));
+  else classes = [normClass({ name: s.className || 'My class', teacher: s.teacher, students: s.students, quizzes: s.quizzes }, levels)];
+  if (!classes.length) classes = [newClass()];
+  const activeId = classes.some(c => c.id === s.activeId) ? s.activeId : classes[0].id;
+  return { v: 2, levels, classes, activeId };
+}
+let memoryOnly = false, lastSaved = null;
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY); if (raw) return normalise(JSON.parse(raw));
+    const old = localStorage.getItem(OLD_KEY); if (old) { const s = normalise(JSON.parse(old)); localStorage.setItem(KEY, JSON.stringify(s)); return s; }
+  } catch (e) { memoryOnly = true; }
+  return blank();
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); lastSaved = new Date(); } catch (e) { memoryOnly = true; }
+  const el = $('#saved');
+  if (el) { el.hidden = false; el.textContent = memoryOnly ? 'Not saved: storage blocked' : 'All changes saved'; }
+  updateChrome();
+}
 let state = load();
+const cls = () => state.classes.find(c => c.id === state.activeId) || state.classes[0];
+const snapshot = () => JSON.stringify(state);
+function restoreSnap(s) { state = normalise(JSON.parse(s)); save(); render(); }
 
 /* ---------- maths ---------- */
 const level = id => state.levels.find(l => l.id === id);
-function quizzesFor(id) { return state.quizzes.filter(q => q.level === id).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.created - b.created); }
+const sortQ = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.created - b.created;
+const quizzesFor = id => cls().quizzes.filter(q => q.level === id).sort(sortQ);
 function flagFor(p, lv) { const x = p * 100 + 1e-9; return x < lv.risk ? 'risk' : x >= lv.high ? 'high' : 'track'; }
 function stat(sid, lv) {
   const hist = [];
-  for (const q of quizzesFor(lv.id)) { const v = q.scores[sid]; if (typeof v === 'number') hist.push({ date: q.date, score: v, max: q.max, pct: Math.min(1, v / q.max) }); }
+  for (const q of quizzesFor(lv.id)) { const v = q.scores[sid]; if (typeof v === 'number') hist.push({ q, date: q.date, score: v, max: q.max, pct: Math.min(1, v / q.max) }); }
   const n = hist.length;
   if (!n) return { n, hist, flag: 'none' };
   const latest = hist[n - 1], avg = hist.reduce((a, h) => a + h.pct, 0) / n;
-  return { n, hist, latest, latestPct: latest.pct, best: Math.max(...hist.map(h => h.pct)), avg, delta: n > 1 ? latest.pct - avg : null, flag: flagFor(latest.pct, lv) };
+  return { n, hist, latest, latestPct: latest.pct, best: Math.max(...hist.map(h => h.pct)), avg, flag: flagFor(latest.pct, lv) };
 }
 function studentStats(sid) { const o = {}; for (const lv of state.levels) o[lv.id] = stat(sid, lv); return o; }
 function overall(st) {
@@ -76,273 +110,360 @@ function nextStep(st) {
   if (st['0-12'].flag === 'high') return 'Ready for the 0-15 extension quiz.';
   return 'Keep practising at the current level.';
 }
-function classLevel(lv, all) {
-  const c = { risk: 0, track: 0, high: 0, none: 0 }; let sum = 0, n = 0;
-  for (const s of all) { const x = s.st[lv.id]; c[x.flag]++; if (x.n) { sum += x.latestPct; n++; } }
-  const trend = quizzesFor(lv.id).map(q => { const v = Object.values(q.scores); return v.length ? v.reduce((a, b) => a + b, 0) / v.length / q.max : null; }).filter(v => v != null);
-  const avg = n ? sum / n : null;
-  return { counts: c, avg, flag: avg == null ? 'none' : flagFor(avg, lv), trend, quizzes: quizzesFor(lv.id).length };
+/* the at-risk level that drives the next step: foundation levels first */
+function weakest(st) {
+  for (const lv of state.levels) { const x = st[lv.id]; if (x.flag === 'risk') return { lv, x }; }
+  return null;
 }
 function everything() {
-  const all = state.students.map(s => { const st = studentStats(s.id); return { s, st, ov: overall(st), next: nextStep(st) }; });
-  const lv = {}; for (const l of state.levels) lv[l.id] = classLevel(l, all);
-  return { all, lv };
+  const c = cls();
+  const all = c.students.map((s, i) => { const st = studentStats(s.id); return { s, i, st, ov: overall(st), next: nextStep(st) }; });
+  const lv = {};
+  for (const l of state.levels) {
+    const counts = { risk: 0, track: 0, high: 0, none: 0 }; let sum = 0, n = 0;
+    for (const a of all) { const x = a.st[l.id]; counts[x.flag]++; if (x.n) { sum += x.latestPct; n++; } }
+    const qs = quizzesFor(l.id);
+    const trend = qs.map(q => { const v = Object.values(q.scores); return v.length ? v.reduce((a, b) => a + b, 0) / v.length / q.max : null; }).filter(v => v != null);
+    const avg = n ? sum / n : null;
+    lv[l.id] = { counts, avg, flag: avg == null ? 'none' : flagFor(avg, l), trend, quizzes: qs.length, last: qs[qs.length - 1] };
+  }
+  const counts = { risk: 0, track: 0, high: 0, none: 0 }; all.forEach(a => counts[a.ov]++);
+  const latestAll = all.flatMap(a => Object.values(a.st).filter(x => x.n).map(x => x.latestPct));
+  const lastQ = c.quizzes.slice().sort(sortQ).pop();
+  return { all, lv, counts, avg: latestAll.length ? latestAll.reduce((a, b) => a + b, 0) / latestAll.length : null, lastQ };
 }
 
-/* ---------- pieces ---------- */
-const pill = f => `<span class="pill ${f}">${FLAG[f]}</span>`;
-function bandOf(r, c) { const m = Math.max(r, c); return m <= 5 ? '0-5' : m <= 10 ? '0-10' : m <= 12 ? '0-12' : '0-15'; }
-/* src[level] is a flag (whole square one colour) or counts by flag (tiles shared out like a waffle chart) */
-function cellFlags(src) {
-  const out = Array.from({ length: 16 }, () => Array(16).fill('none'));
+/* ---------- small pieces ---------- */
+const badge = f => `<span class="badge ${f}">${FLAG[f]}</span>`;
+const pctChip = x => `<span class="pct ${x.flag}">${x.n ? pct(x.latestPct) : 'No score'}</span>`;
+function dist(c) {
+  const t = c.risk + c.track + c.high + c.none || 1;
+  return `<div class="dist" role="img" aria-label="${c.risk} at risk, ${c.track} on track, ${c.high} high performing, ${c.none} not assessed">${['risk', 'track', 'high'].map(k => c[k] ? `<i class="${k}" style="width:${c[k] / t * 100}%"></i>` : '').join('')}</div>`;
+}
+function spark(vals) {
+  if (vals.length < 2) return '<span class="subtle small">Needs 2 quizzes</span>';
+  const w = 96, h = 28, n = vals.length, lo = Math.max(0, Math.min(...vals) - .05), hi = Math.min(1, Math.max(...vals) + .05), sp = hi - lo || 1;
+  const X = i => 3 + i * (w - 6) / (n - 1), Y = v => h - 3 - (v - lo) / sp * (h - 6);
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-label="Class average trend, latest ${pct(vals[n - 1])}" role="img"><path d="${vals.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join(' ')}"/><circle cx="${X(n - 1).toFixed(1)}" cy="${Y(vals[n - 1]).toFixed(1)}" r="3"/></svg>`;
+}
+function bars(x, lv) {
+  const W = 440, H = 96, pad = 16, n = x.hist.length, bw = Math.min(44, (W - 10) / Math.max(n, 1) - 8);
+  const Y = p => H - pad - p * (H - pad - 6);
+  let s = `<svg class="bars" viewBox="0 0 ${W} ${H}" role="img" aria-label="${n} scores, latest ${pct(x.latestPct)}">`;
+  if (lv.risk) s += `<line class="thr" x1="0" x2="${W}" y1="${Y(lv.risk / 100)}" y2="${Y(lv.risk / 100)}"/>`;
+  s += `<line class="thr" x1="0" x2="${W}" y1="${Y(lv.high / 100)}" y2="${Y(lv.high / 100)}"/>`;
+  x.hist.forEach((h, i) => { const bx = 6 + i * (bw + 8); s += `<rect class="b-${flagFor(h.pct, lv)}" x="${bx}" y="${Y(h.pct)}" width="${bw}" height="${H - pad - Y(h.pct)}" rx="3"/><text x="${bx + bw / 2}" y="${H - 3}" text-anchor="middle">${fmtDate(h.date).replace(/ \d{2}$/, '')}</text>`; });
+  return s + '</svg>';
+}
+const RANGE = { '0-5': [0, 5], '0-10': [6, 10], '0-12': [11, 12], '0-15': [13, 15] };
+function gridArt() {
+  const ex = { '0-5': { high: 20, track: 3, risk: 1 }, '0-10': { high: 13, track: 9, risk: 2 }, '0-12': { high: 7, track: 13, risk: 4 }, '0-15': { high: 2, track: 14, none: 8 } };
+  const cf = Array.from({ length: 16 }, () => Array(16).fill('none'));
   for (const b of Object.keys(RANGE)) {
-    const [lo, hi] = RANGE[b], cells = [], v = src[b];
+    const [lo, hi] = RANGE[b], cells = [], v = ex[b];
     for (let m = lo; m <= hi; m++) { for (let r = 0; r <= m; r++) cells.push([r, m]); for (let c = m - 1; c >= 0; c--) cells.push([m, c]); }
-    if (!v) continue;
-    if (typeof v === 'string') { cells.forEach(([r, c]) => out[r][c] = v); continue; }
     const order = ['high', 'track', 'risk', 'none'], tot = order.reduce((a, k) => a + (v[k] || 0), 0);
-    if (!tot) continue;
     const raw = order.map(k => (v[k] || 0) / tot * cells.length), n = raw.map(Math.floor);
     raw.map((x, i) => [x - n[i], i]).sort((a, z) => z[0] - a[0]).slice(0, cells.length - n.reduce((a, z) => a + z, 0)).forEach(([, i]) => n[i]++);
-    let k = 0; order.forEach((f, i) => { for (let j = 0; j < n[i]; j++) { const [r, c] = cells[k++]; out[r][c] = f; } });
+    let k = 0; order.forEach((f, i) => { for (let j = 0; j < n[i]; j++) { const [r, c] = cells[k++]; cf[r][c] = f; } });
   }
-  return out;
-}
-function gridSVG(flags, { numbers = true, wave = false, label = 'Times table grid' } = {}) {
-  const S = 22, O = numbers ? 20 : 2, W = O + 16 * S + 2, cf = cellFlags(flags);
-  let h = `<svg class="tgrid${wave ? ' wave' : ''}" viewBox="0 0 ${W} ${W}" role="img" aria-label="${esc(label)}">`;
-  if (numbers) for (let i = 0; i < 16; i++) {
-    const k = [5, 10, 12, 15].includes(i) ? ' key' : '';
-    h += `<text class="hd${k}" x="${O + i * S + S / 2}" y="${O / 2}">${i}</text><text class="hd${k}" x="${O / 2}" y="${O + i * S + S / 2}">${i}</text>`;
-  }
-  for (let r = 0; r < 16; r++) for (let c = 0; c < 16; c++) {
-    const f = cf[r][c];
-    h += `<g class="cg" style="--i:${r + c}"><rect class="c ${f}${r === c ? ' d' : ''}" data-r="${r}" data-c="${c}" x="${O + c * S}" y="${O + r * S}" width="${S}" height="${S}" rx="4"/>${numbers ? `<text class="p" x="${O + c * S + S / 2}" y="${O + r * S + S / 2 + .5}">${r * c}</text>` : ''}</g>`;
-  }
+  const S = 22, O = 20, W = O + 16 * S + 2;
+  let h = `<svg class="tgrid" viewBox="0 0 ${W} ${W}" aria-hidden="true">`;
+  for (let i = 0; i < 16; i++) { const k = [5, 10, 12, 15].includes(i) ? ' key' : ''; h += `<text class="hd${k}" x="${O + i * S + S / 2}" y="${O / 2}">${i}</text><text class="hd${k}" x="${O / 2}" y="${O + i * S + S / 2}">${i}</text>`; }
+  for (let r = 0; r < 16; r++) for (let c = 0; c < 16; c++) h += `<rect class="c ${cf[r][c]}${r === c ? ' d' : ''}" x="${O + c * S}" y="${O + r * S}" width="${S}" height="${S}" rx="4"/><text class="p" x="${O + c * S + S / 2}" y="${O + r * S + S / 2 + .5}">${r * c}</text>`;
   for (const t of [6, 11, 13, 16]) h += `<rect class="band" x="${O}" y="${O}" width="${t * S}" height="${t * S}" rx="6"/>`;
   return h + '</svg>';
 }
-function spark(vals) {
-  if (!vals.length) return `<svg class="spark" viewBox="0 0 120 44" aria-hidden="true"></svg>`;
-  const w = 120, h = 44, p = 6, n = vals.length;
-  const lo = Math.max(0, Math.min(...vals) - .06), hi = Math.min(1.02, Math.max(...vals) + .06), span = hi - lo || 1;
-  const X = i => n === 1 ? w / 2 : p + i * (w - 2 * p) / (n - 1), Y = v => h - p - (v - lo) / span * (h - 2 * p);
-  const d = vals.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join(' ');
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" vector-effect="non-scaling-stroke"/><path class="dot2" d="M${X(n - 1).toFixed(1)} ${Y(vals[n - 1]).toFixed(1)}h0" vector-effect="non-scaling-stroke"/><path class="dot" d="M${X(n - 1).toFixed(1)} ${Y(vals[n - 1]).toFixed(1)}h0" vector-effect="non-scaling-stroke"/></svg>`;
-}
-function miniBand(id) {
-  const t = { '0-5': 6, '0-10': 11, '0-12': 13, '0-15': 16 }[id], u = 2;
-  return `<svg viewBox="0 0 36 36" aria-hidden="true"><rect x="2" y="2" width="32" height="32" rx="4" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".35"/><rect x="2" y="2" width="${t * u}" height="${t * u}" rx="3" fill="#FFD43B" stroke="currentColor" stroke-width="1.5"/></svg>`;
-}
 
-/* ---------- toast, modal, confetti ---------- */
+/* ---------- toast, dialog, menu, drawer ---------- */
 let toastT;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 3400); }
-const modal = $('#modal');
-function openModal(html) { $('#modalBody').innerHTML = html; if (!modal.open) modal.showModal(); }
-function closeModal() { if (modal.open) modal.close(); }
-modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+function toast(msg, action) {
+  const t = $('#toast');
+  t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button">${esc(action.label)}</button>` : ''}`;
+  if (action) $('button', t).onclick = () => { t.classList.remove('show'); action.fn(); };
+  t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), action ? 6500 : 3200);
+}
+const dlg = $('#dialog');
+function openDialog(html) { $('#dialogBody').innerHTML = `<div class="grab" aria-hidden="true"></div>${html}`; if (!dlg.open) dlg.showModal(); const f = $('#dialogBody [autofocus]'); if (f) setTimeout(() => f.focus(), 30); }
+function closeDialog() { if (dlg.open) dlg.close(); }
+dlg.addEventListener('click', e => { if (e.target === dlg) closeDialog(); });
 function confirmBox(title, body, yes, danger = true) {
   return new Promise(res => {
-    openModal(`<div class="sheet-grab" aria-hidden="true"></div><h2>${esc(title)}</h2><p class="muted">${esc(body)}</p><div class="sharebtns"><button class="btn ${danger ? 'danger' : 'sun'} big" data-x="yes">${esc(yes)}</button><button class="btn ghost big" data-x="no">Cancel</button></div>`);
-    const done = v => { modal.removeEventListener('close', onClose); $('#modalBody').removeEventListener('click', onClick); closeModal(); res(v); };
+    openDialog(`<h2>${esc(title)}</h2><p class="muted">${esc(body)}</p><div class="dlg-actions"><button class="btn secondary" data-x="no">Cancel</button><button class="btn ${danger ? 'danger' : ''}" data-x="yes">${esc(yes)}</button></div>`);
+    const body_ = $('#dialogBody');
+    let settled = false;
+    const done = v => { if (settled) return; settled = true; dlg.removeEventListener('close', onClose); body_.removeEventListener('click', onClick); closeDialog(); res(v); };
     const onClick = e => { const x = e.target.closest('[data-x]'); if (x) done(x.dataset.x === 'yes'); };
     const onClose = () => done(false);
-    $('#modalBody').addEventListener('click', onClick); modal.addEventListener('close', onClose);
+    body_.addEventListener('click', onClick); setTimeout(() => dlg.addEventListener('close', onClose), 0);
   });
 }
-function confetti() {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const cv = $('#confetti'), ctx = cv.getContext('2d'), dpr = devicePixelRatio || 1;
-  cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; ctx.scale(dpr, dpr);
-  const cols = ['#FFD43B', '#2B5FC4', '#0F7A52', '#C92A34', '#1B2A4A'];
-  const ps = Array.from({ length: 110 }, () => ({ x: innerWidth / 2, y: innerHeight * .62, vx: (Math.random() - .5) * 15, vy: -Math.random() * 15 - 5, s: 6 + Math.random() * 7, r: Math.random() * 6, c: cols[Math.random() * cols.length | 0], t: ['×', '■'][Math.random() * 2 | 0] }));
-  let f = 0;
-  (function tick() {
-    ctx.clearRect(0, 0, innerWidth, innerHeight);
-    for (const p of ps) { p.x += p.vx; p.y += p.vy; p.vy += .42; p.r += .12; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c; if (p.t === '■') ctx.fillRect(-p.s / 2, -p.s / 2, p.s, p.s); else { ctx.font = `900 ${p.s * 2.2}px Gabarito, sans-serif`; ctx.fillText('×', 0, 0); } ctx.restore(); }
-    if (++f < 130) requestAnimationFrame(tick); else ctx.clearRect(0, 0, innerWidth, innerHeight);
-  })();
+const menu = $('#menu');
+function openMenu(anchor, html) {
+  menu.innerHTML = html; menu.hidden = false;
+  const r = anchor.getBoundingClientRect(), w = Math.max(240, r.width);
+  menu.style.minWidth = w + 'px';
+  menu.style.left = Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, r.left)) + 'px';
+  menu.style.top = Math.min(innerHeight - menu.offsetHeight - 8, r.bottom + 6) + 'px';
+  setTimeout(() => $('button, a', menu)?.focus(), 10);
 }
+function closeMenu() { menu.hidden = true; }
+document.addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && !e.target.closest('[data-act="classMenu"]')) closeMenu(); });
+const drawer = $('#drawer'), scrim = $('#scrim');
+let drawerSid = null, drawerReturn = null;
+function openDrawer(sid) {
+  drawerSid = sid; drawerReturn = document.activeElement; renderDrawer();
+  drawer.classList.add('open'); scrim.classList.add('open'); document.body.style.overflow = 'hidden';
+  setTimeout(() => $('[data-act="closeDrawer"]', drawer)?.focus(), 60);
+}
+function closeDrawer() {
+  if (!drawerSid) return;
+  drawerSid = null; drawer.classList.remove('open'); scrim.classList.remove('open'); document.body.style.overflow = '';
+  drawerReturn?.focus?.();
+}
+scrim.addEventListener('click', closeDrawer);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!menu.hidden) closeMenu(); else if (drawerSid && !dlg.open) closeDrawer(); } });
 
-/* ---------- views ---------- */
-const view = $('#view');
-let waved = false;
-let draft = null;
-const GROUPS = [
-  ['risk', 'At risk', 'Below the cut-off on at least one quiz. Start here.'],
-  ['high', 'High performing', 'Strong on the Year 5 levels. Ready to stretch.'],
-  ['track', 'On track', 'Doing fine. Keep practising.'],
-  ['none', 'No scores yet', 'Enter a quiz to see how they are going.'],
-];
-const chip = (l, x) => `<span class="chip ${x.flag}"><i>${l.id}</i><b>${x.n ? pct(x.latestPct) : ''}</b></span>`;
+/* ---------- pages ---------- */
+const view = $('#content');
+let page = 'overview', gbLevel = '0-5', gbSearch = '', stFilter = 'all', stSearch = '', stSort = 'list', draft = null;
+const head = (title, sub, actions = '') => `<div class="page-head"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${actions ? `<div class="actions">${actions}</div>` : ''}</div>`;
 
-function intro() {
-  return `<section class="welcome">
-    <div class="welcome-text">
-      <h1>Track your class's times tables.</h1>
-      <p class="lede">Enter quiz scores and see who needs help, who's on track and who's flying.</p>
-      <ol class="steps">
-        <li><b>Add your class</b><span>Paste in your students' names once.</span></li>
-        <li><b>Enter scores</b><span>After each 0-5, 0-10, 0-12 or 0-15 quiz.</span></li>
-        <li><b>See who needs help</b><span>Every student gets a flag straight away.</span></li>
-      </ol>
-      <div class="row"><a class="btn sun big" href="#/students">Add your class</a><button class="btn ghost big" data-act="demo">Try a demo class</button></div>
-      <p class="small muted privacy">Names and scores stay on this device. Nothing is uploaded.</p>
+function overview() {
+  const c = cls();
+  if (!c.students.length) {
+    view.innerHTML = `<div class="card welcome"><div>
+      <h1>Set up ${esc(c.name === 'My class' ? 'your class' : c.name)}</h1>
+      <p class="lede">Track 0-5, 0-10, 0-12 and 0-15 times tables quizzes. Every student is flagged as at risk, on track or high performing, with a next step linked to the Australian Curriculum v9.</p>
+      <div class="checklist">
+        <div class="check done"><span class="dot">${icon('check')}</span><div><b>Class created</b><span>${esc(c.name)}. You can rename it in Settings.</span></div></div>
+        <div class="check"><span class="dot">2</span><div><b>Add your students</b><span>Type or paste names, one per line.</span></div></div>
+        <div class="check"><span class="dot">3</span><div><b>Enter your first quiz</b><span>Use the gradebook or the quick score entry.</span></div></div>
+      </div>
+      <div class="row"><button class="btn lg" data-act="addStudents">${icon('plus')}Add students</button><button class="btn secondary lg" data-act="demo">Explore a demo class</button></div>
+      <p class="small subtle" style="margin-top:14px">${icon('lock')} Names and scores stay in this browser on this device. Nothing is uploaded.</p>
+    </div><div class="welcome-art">${gridArt()}</div></div>`;
+    return;
+  }
+  const E = everything(), hasQ = c.quizzes.length > 0;
+  const sub = `${esc(c.name)}${c.teacher ? `, ${esc(c.teacher)}` : ''}. ${plural(c.students.length, 'student')}, ${plural(c.quizzes.length, 'quiz', 'quizzes')}${E.lastQ ? `, last quiz ${fmtDate(E.lastQ.date)}` : ''}.`;
+  const risk = E.all.filter(a => a.ov === 'risk').sort((a, b) => { const wa = weakest(a.st), wb = weakest(b.st); return state.levels.indexOf(wa.lv) - state.levels.indexOf(wb.lv) || wa.x.latestPct - wb.x.latestPct; });
+  const high = E.all.filter(a => a.ov === 'high');
+  view.innerHTML = head('Overview', sub, `<a class="btn secondary" href="#/report">${icon('print')}Class report</a>`) + `
+  ${hasQ ? '' : `<div class="card" style="margin-bottom:16px"><div class="empty"><b>No quizzes yet</b>Enter your first quiz to see flags and averages.<br><a class="btn" href="#/enter">${icon('plus')}Enter scores</a></div></div>`}
+  <div class="kpis">
+    <a class="card kpi" href="#/students/all"><span class="k-label">Students</span><span class="k-val">${c.students.length}</span><span class="k-sub">${E.counts.none ? `${E.counts.none} not assessed yet` : 'All assessed'}</span></a>
+    <a class="card kpi" href="#/students/risk"><span class="k-label"><i style="background:var(--risk)"></i>At risk</span><span class="k-val">${E.counts.risk}</span><span class="k-sub">${c.students.length ? Math.round(E.counts.risk / c.students.length * 100) : 0}% of the class</span></a>
+    <a class="card kpi" href="#/students/high"><span class="k-label"><i style="background:var(--high)"></i>High performing</span><span class="k-val">${E.counts.high}</span><span class="k-sub">${c.students.length ? Math.round(E.counts.high / c.students.length * 100) : 0}% of the class</span></a>
+    <div class="card kpi"><span class="k-label">Class average</span><span class="k-val">${E.avg == null ? '0%' : pct(E.avg)}</span><span class="k-sub">${E.lastQ ? `Latest scores, all levels` : 'No scores yet'}</span></div>
+  </div>
+  <div class="stack">
+    <div class="card">
+      <div class="card-head"><div><h2>Results by quiz level</h2><p>Latest score for each student. Select a level to open it in the gradebook.</p></div><div class="legend desktop-only"><span><i style="background:var(--risk)"></i>At risk</span><span><i style="background:var(--track)"></i>On track</span><span><i style="background:var(--high)"></i>High performing</span></div></div>
+      <div class="table-wrap desktop-table"><table class="t"><thead><tr><th>Level</th><th>Quizzes</th><th>Class average</th><th style="min-width:200px">Students</th><th>Trend</th><th>Last quiz</th><th></th></tr></thead><tbody>
+      ${state.levels.map(l => { const x = E.lv[l.id]; return `<tr class="click" data-go="#/gradebook/${l.id}"><td class="cell-name">${l.id}<small>${l.note}</small></td><td>${x.quizzes}</td><td><span class="pct ${x.flag}">${x.avg == null ? 'No scores' : pct(x.avg)}</span></td><td>${dist(x.counts)}<div class="small muted" style="margin-top:4px">${x.counts.risk} at risk, ${x.counts.track} on track, ${x.counts.high} high</div></td><td>${spark(x.trend)}</td><td>${x.last ? fmtDate(x.last.date) : '<span class="subtle">None</span>'}</td><td class="chev">${icon('chev')}</td></tr>`; }).join('')}
+      </tbody></table></div>
+      <div class="mlist list">${state.levels.map(l => { const x = E.lv[l.id]; return `<a class="li" href="#/gradebook/${l.id}"><span class="li-main"><b>${l.id} tables</b><span>${x.counts.risk} at risk, ${x.counts.high} high, ${plural(x.quizzes, 'quiz', 'quizzes')}</span>${dist(x.counts)}</span><span class="pct ${x.flag}">${x.avg == null ? 'None' : pct(x.avg)}</span><span class="chev">${icon('chev')}</span></a>`; }).join('')}</div>
     </div>
-    <div class="gridwrap welcome-grid" aria-hidden="true">${gridSVG(EXAMPLE, { wave: !waved, label: 'Times table grid' })}</div>
-  </section>`;
+    <div class="grid2">
+      <div class="card"><div class="card-head"><div><h2>Needs attention</h2><p>Students below the cut-off on at least one quiz.</p></div>${risk.length ? `<a class="btn ghost sm" href="#/students/risk">View all</a>` : ''}</div>
+        <div class="list">${risk.length ? risk.slice(0, 8).map(a => { const w = weakest(a.st); return `<button class="li" data-act="student" data-id="${a.s.id}"><span class="li-main"><b>${esc(a.s.name)}</b><span>${esc(a.next)}</span></span><span class="pct risk">${w.lv.id}: ${pct(w.x.latestPct)}</span><span class="chev">${icon('chev')}</span></button>`; }).join('') : `<div class="empty"><b>Nobody at risk</b>${hasQ ? 'Every assessed student is at or above the cut-offs.' : 'Flags appear after the first quiz.'}</div>`}</div></div>
+      <div class="card"><div class="card-head"><div><h2>High performing</h2><p>Strong on the Year 5 or extension levels.</p></div>${high.length ? `<a class="btn ghost sm" href="#/students/high">View all</a>` : ''}</div>
+        <div class="list">${high.length ? high.slice(0, 8).map(a => `<button class="li" data-act="student" data-id="${a.s.id}"><span class="li-main"><b>${esc(a.s.name)}</b><span>${esc(a.next)}</span></span><span class="pct high">0-12: ${a.st['0-12'].n ? pct(a.st['0-12'].latestPct) : 'None'}</span><span class="chev">${icon('chev')}</span></button>`).join('') : `<div class="empty"><b>None yet</b>Students show here when they reach the high performing cut-off on 0-12 or 0-15.</div>`}</div></div>
+    </div>
+  </div>`;
 }
 
-function dashboard() {
-  if (!state.students.length) { view.innerHTML = intro(); waved = true; return; }
-  const { all, lv } = everything();
-  const c = { risk: 0, track: 0, high: 0, none: 0 }; all.forEach(a => c[a.ov]++);
-  const hasQuiz = state.quizzes.length > 0;
-  view.innerHTML = `
-  <section class="home-head">
-    <h1>${hasQuiz ? headline(c) : 'Your class is ready. Enter your first quiz.'}</h1>
-    <a class="btn sun big" href="#/record"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Enter quiz scores</a>
-  </section>
-  ${hasQuiz ? `<section aria-label="Class average for each quiz">
-    <h2 class="sect">Class average</h2>
-    <div class="tiles">${state.levels.map(l => { const x = lv[l.id]; return `<div class="tile ${x.flag}"><span class="tl">${l.id}</span><span class="tp">${x.avg == null ? '' : pct(x.avg)}</span><span class="ts">${x.avg == null ? 'No quiz yet' : x.counts.risk ? `${x.counts.risk} at risk` : 'Nobody at risk'}</span></div>`; }).join('')}</div>
-  </section>` : ''}
-  ${GROUPS.map(([k, name, sub]) => {
-    const list = all.filter(a => a.ov === k); if (!list.length) return '';
-    return `<section class="group">
-      <h2 class="ghead ${k}"><span class="dot"></span>${name}<span class="gcount">${list.length}</span></h2>
-      <p class="gsub">${sub}</p>
-      <div class="cards">${list.map(a => `<a class="scard" href="#/student/${a.s.id}"><span class="nm">${esc(a.s.name)}</span><span class="chips">${state.levels.map(l => chip(l, a.st[l.id])).join('')}</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>`).join('')}</div>
-    </section>`;
-  }).join('')}
-  <div class="foot no-print"><button class="linkbtn" data-act="print">Print this page</button><a href="#/curriculum">How the levels link to the curriculum</a></div>`;
-  waved = true;
-}
-function headline(c) {
-  if (!c.risk && !c.high) return 'Everyone assessed is on track.';
-  const a = c.risk ? `${c.risk} ${c.risk > 1 ? 'students need' : 'student needs'} help` : 'Nobody is at risk';
-  return `${a}${c.high ? `, ${c.high} ${c.high > 1 ? 'are' : 'is'} flying` : ''}.`;
+function needStudents(title) {
+  view.innerHTML = head(title) + `<div class="card"><div class="empty"><b>Add students first</b>Your class list is empty.<br><button class="btn" data-act="addStudents">${icon('plus')}Add students</button></div></div>`;
 }
 
-function newDraft(levelId = null) { const lv = levelId ? level(levelId) : null; return { id: null, level: levelId, date: today(), max: lv ? lv.max : 50, scores: {} }; }
-function record(arg) {
-  if (arg && (!draft || draft.id !== arg)) { const q = state.quizzes.find(x => x.id === arg); if (q) draft = { id: q.id, level: q.level, date: q.date, max: q.max, scores: Object.fromEntries(Object.entries(q.scores).map(([k, v]) => [k, String(v)])) }; }
+function gradebook(arg) {
+  if (arg && level(arg)) gbLevel = arg;
+  const c = cls(); if (!c.students.length) return needStudents('Gradebook');
+  const lv = level(gbLevel), qs = quizzesFor(lv.id), q = gbSearch.trim().toLowerCase();
+  const rows = c.students.filter(s => !q || s.name.toLowerCase().includes(q));
+  view.innerHTML = head('Gradebook', 'Type scores straight into the grid, like a spreadsheet. Changes save automatically.', `<button class="btn" data-act="addQuiz">${icon('plus')}Add quiz</button>`) + `
+  <div class="gb-tools">
+    <div class="left"><div class="seg" role="tablist" aria-label="Quiz level">${state.levels.map(l => `<button role="tab" aria-selected="${l.id === lv.id}" class="${l.id === lv.id ? 'on' : ''}" data-act="gbLevel" data-l="${l.id}">${l.id}<span class="n">${quizzesFor(l.id).length}</span></button>`).join('')}</div></div>
+    <div class="right"><label class="search">${icon('search')}<span class="sr">Find a student</span><input type="search" placeholder="Find a student" value="${esc(gbSearch)}" data-input="gbSearch"></label></div>
+  </div>
+  ${qs.length ? `<div class="gb" id="gb"><table class="grid" aria-label="${lv.id} quiz scores">
+    <thead><tr><th class="sticky namecell" scope="col">Student</th>${qs.map((x, i) => `<th scope="col"><button class="qhead" data-act="editQuiz" data-id="${x.id}" title="Edit quiz ${i + 1}"><b>${fmtDate(x.date)}</b><span>out of ${x.max}</span></button></th>`).join('')}<th class="sum" scope="col">Latest</th><th class="sum" scope="col">Best</th><th class="sum" scope="col">Average</th><th class="sum" scope="col">Status</th></tr></thead>
+    <tbody>${rows.map(s => { const x = stat(s.id, lv); return `<tr data-sid="${s.id}"><th class="sticky namecell" scope="row"><button class="linkbtn" style="color:var(--text)" data-act="student" data-id="${s.id}">${esc(s.name)}</button></th>${qs.map(qq => { const v = qq.scores[s.id]; return `<td class="${typeof v === 'number' ? flagFor(Math.min(1, v / qq.max), lv) : ''}"><input class="cellin" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="next" aria-label="${esc(s.name)}, ${fmtDate(qq.date)}" data-q="${qq.id}" data-s="${s.id}" value="${typeof v === 'number' ? v : ''}" placeholder="·"></td>`; }).join('')}${sumCells(x)}</tr>`; }).join('') || `<tr><td class="namecell" colspan="${qs.length + 5}">No students match "${esc(gbSearch)}".</td></tr>`}</tbody>
+    <tfoot><tr><td class="sticky namecell">Class average</td>${qs.map(qq => `<td data-foot="${qq.id}">${colAvg(qq)}</td>`).join('')}<td class="sum" id="footLatest">${pct(classLatest(lv))}</td><td class="sum"></td><td class="sum"></td><td class="sum"></td></tr></tfoot>
+  </table></div>
+  <div class="gb-help desktop-only"><span><kbd>Enter</kbd> next student</span><span><kbd>Tab</kbd> next quiz</span><span>Paste a column straight from Excel</span><span>Leave blank if away</span><span>Select a date to edit or delete a quiz</span></div>`
+  : `<div class="card gb-empty"><b>No ${lv.id} quizzes yet</b><span class="muted">Add a quiz to start a new column of scores.</span><button class="btn" data-act="addQuiz" style="margin-top:8px">${icon('plus')}Add ${lv.id} quiz</button></div>`}`;
+}
+function sumCells(x) { return `<td class="sum" data-sum="latest">${x.n ? `<span class="pct ${x.flag}">${pct(x.latestPct)}</span>` : '<span class="subtle">·</span>'}</td><td class="sum" data-sum="best">${x.n ? pct(x.best) : ''}</td><td class="sum" data-sum="avg">${x.n ? pct(x.avg) : ''}</td><td class="sum" data-sum="flag">${badge(x.flag)}</td>`; }
+function colAvg(q) { const v = Object.values(q.scores); return v.length ? `${pct(v.reduce((a, b) => a + b, 0) / v.length / q.max)} <span class="subtle">(${v.length})</span>` : '<span class="subtle">·</span>'; }
+function classLatest(lv) { const v = cls().students.map(s => stat(s.id, lv)).filter(x => x.n).map(x => x.latestPct); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; }
+let saveT;
+function cellInput(inp) {
+  const q = cls().quizzes.find(x => x.id === inp.dataset.q); if (!q) return;
+  const td = inp.parentElement, raw = inp.value.trim(), lv = level(q.level);
+  td.className = ''; inp.title = '';
+  if (raw === '') delete q.scores[inp.dataset.s];
+  else {
+    const v = Number(raw);
+    if (!/^\d+(\.\d+)?$/.test(raw) || v > q.max) { delete q.scores[inp.dataset.s]; td.className = 'bad'; inp.title = `Enter a score from 0 to ${q.max}`; }
+    else { q.scores[inp.dataset.s] = v; td.className = flagFor(Math.min(1, v / q.max), lv); }
+  }
+  const tr = inp.closest('tr'), x = stat(inp.dataset.s, lv);
+  $$('td.sum', tr).forEach(t => t.remove()); tr.insertAdjacentHTML('beforeend', sumCells(x));
+  const f = $(`td[data-foot="${q.id}"]`); if (f) f.innerHTML = colAvg(q);
+  const fl = $('#footLatest'); if (fl) fl.textContent = pct(classLatest(lv));
+  clearTimeout(saveT); saveT = setTimeout(save, 250);
+}
+function gridMove(inp, dr, dc) {
+  const tr = inp.closest('tr'), rows = $$('#gb tbody tr'), r = rows.indexOf(tr), cols = $$('.cellin', tr), c = cols.indexOf(inp);
+  const nr = rows[r + dr], target = nr ? $$('.cellin', nr)[c + dc] : null;
+  const t2 = dr === 0 ? cols[c + dc] : target;
+  if (t2) { t2.focus(); t2.select(); return true; }
+  return false;
+}
+function gridPaste(inp, text) {
+  const lines = text.replace(/\r/g, '').split('\n'); if (lines[lines.length - 1] === '') lines.pop();
+  const rows = $$('#gb tbody tr'), r0 = rows.indexOf(inp.closest('tr')), c0 = $$('.cellin', inp.closest('tr')).indexOf(inp);
+  const snap = snapshot(); let n = 0, skipped = 0;
+  lines.forEach((line, i) => line.split('\t').forEach((cell, j) => {
+    const tr = rows[r0 + i]; if (!tr) return; const target = $$('.cellin', tr)[c0 + j]; if (!target) return;
+    const q = cls().quizzes.find(x => x.id === target.dataset.q), raw = cell.trim();
+    if (raw === '') { delete q.scores[target.dataset.s]; return; }
+    const v = Number(raw); if (!isFinite(v) || v < 0 || v > q.max) { skipped++; return; }
+    q.scores[target.dataset.s] = v; n++;
+  }));
+  save(); gradebook();
+  toast(`Pasted ${plural(n, 'score')}${skipped ? `, skipped ${skipped} that were not valid` : ''}.`, { label: 'Undo', fn: () => restoreSnap(snap) });
+}
+
+function students(arg) {
+  if (arg && (arg === 'all' || FLAG[arg])) stFilter = arg;
+  const c = cls(); if (!c.students.length) return needStudents('Students');
+  const E = everything(), q = stSearch.trim().toLowerCase();
+  let rows = E.all.filter(a => (stFilter === 'all' || a.ov === stFilter) && (!q || a.s.name.toLowerCase().includes(q) || a.s.group.toLowerCase().includes(q)));
+  const avgOf = a => { const v = Object.values(a.st).filter(x => x.n).map(x => x.latestPct); return v.length ? v.reduce((p, z) => p + z, 0) / v.length : -1; };
+  if (stSort === 'name') rows.sort((a, b) => a.s.name.localeCompare(b.s.name));
+  if (stSort === 'need') rows.sort((a, b) => ORDER[a.ov] - ORDER[b.ov] || avgOf(a) - avgOf(b));
+  if (stSort === 'high') rows.sort((a, b) => avgOf(b) - avgOf(a));
+  const fl = k => `<button class="${stFilter === k ? 'on' : ''}" data-act="stFilter" data-f="${k}" aria-pressed="${stFilter === k}">${k === 'all' ? 'All' : FLAG[k]}<span class="n">${k === 'all' ? c.students.length : E.counts[k]}</span></button>`;
+  view.innerHTML = head('Students', `${plural(c.students.length, 'student')} in ${esc(c.name)}. Select a student to see their full history.`, `<button class="btn" data-act="addStudents">${icon('plus')}Add students</button>`) + `
+  <div class="gb-tools">
+    <div class="left"><div class="seg" aria-label="Filter by status">${['all', 'risk', 'track', 'high', 'none'].map(fl).join('')}</div></div>
+    <div class="right"><label class="search">${icon('search')}<span class="sr">Search students</span><input type="search" placeholder="Search name or group" value="${esc(stSearch)}" data-input="stSearch"></label>
+      <label class="sr" for="stSort">Sort</label><select id="stSort" data-change="stSort" style="width:auto"><option value="list"${stSort === 'list' ? ' selected' : ''}>Class list order</option><option value="name"${stSort === 'name' ? ' selected' : ''}>Name A to Z</option><option value="need"${stSort === 'need' ? ' selected' : ''}>Needs help first</option><option value="high"${stSort === 'high' ? ' selected' : ''}>Highest first</option></select></div>
+  </div>
+  <div class="card">${rows.length ? `
+    <div class="table-wrap desktop-table"><table class="t"><thead><tr><th>Student</th>${state.levels.map(l => `<th class="c">${l.id}</th>`).join('')}<th>Status</th><th class="hide-md">Next step</th><th></th></tr></thead><tbody>
+      ${rows.map(a => `<tr class="click" data-act="student" data-id="${a.s.id}" tabindex="0"><td class="cell-name">${esc(a.s.name)}${a.s.group ? `<small>${esc(a.s.group)}</small>` : ''}</td>${state.levels.map(l => `<td class="c">${pctChip(a.st[l.id])}</td>`).join('')}<td>${badge(a.ov)}</td><td class="hide-md next">${esc(a.next)}</td><td class="chev">${icon('chev')}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="mlist">${rows.map(a => `<button class="mrow" data-act="student" data-id="${a.s.id}"><span class="nm">${esc(a.s.name)}</span>${badge(a.ov)}<span class="mp">${state.levels.map(l => { const x = a.st[l.id]; return `<span class="${x.flag}"><small>${l.id}</small>${x.n ? pct(x.latestPct) : '·'}</span>`; }).join('')}</span></button>`).join('')}</div>`
+  : `<div class="empty"><b>No matching students</b>Try another filter or search.</div>`}</div>`;
+}
+
+function renderDrawer() {
+  const c = cls(), s = c.students.find(x => x.id === drawerSid); if (!s) { closeDrawer(); return; }
+  const st = studentStats(s.id), ov = overall(st), next = nextStep(st);
+  drawer.innerHTML = `<div class="drawer-head"><div><h2 id="drawerTitle">${esc(s.name)}</h2><div class="small muted" style="margin:2px 0 8px">${esc(c.name)}${s.group ? `, ${esc(s.group)}` : ''}</div>${badge(ov)}</div><button class="btn ghost icon" data-act="closeDrawer" aria-label="Close">${icon('x')}</button></div>
+  <div class="drawer-body">
+    ${next ? `<div class="callout"><b>Suggested next step</b>${esc(next)}</div>` : '<div class="callout"><b>No scores yet</b>Enter a quiz to see this student\'s results.</div>'}
+    ${state.levels.map(l => { const x = st[l.id]; return `<section class="lvcard" aria-label="${l.id} tables"><div class="lvcard-top"><h3>${l.id} tables <span class="subtle small">${l.note}</span></h3>${badge(x.flag)}</div>
+      ${x.n ? `<div class="lvstats"><div><b>${pct(x.latestPct)}</b><span>Latest, ${x.latest.score}/${x.latest.max}</span></div><div><b>${pct(x.best)}</b><span>Best</span></div><div><b>${pct(x.avg)}</b><span>Average of ${x.n}</span></div></div>${bars(x, l)}<div class="small subtle" style="margin-top:4px">Dashed lines: ${l.risk ? `at risk below ${l.risk}%, ` : ''}high performing from ${l.high}%.</div>` : '<p class="small muted">No scores yet.</p>'}</section>`; }).join('')}
+    <section class="lvcard"><h3 style="margin-bottom:10px">Student details</h3><div style="display:grid;gap:10px"><label class="field">Name<input type="text" value="${esc(s.name)}" data-input="sName"></label><label class="field">Group<span class="hint">Optional, for example a maths group.</span><input type="text" value="${esc(s.group)}" data-input="sGroup"></label><button class="btn secondary" data-act="delStudent" data-id="${s.id}" style="justify-self:start;color:var(--risk)">${icon('trash')}Remove from class</button></div></section>
+  </div>`;
+}
+
+function enter(arg) {
+  const c = cls(); if (!c.students.length) return needStudents('Enter scores');
+  if (arg && (!draft || draft.id !== arg)) { const q = c.quizzes.find(x => x.id === arg); if (q) draft = { id: q.id, level: q.level, date: q.date, max: q.max, scores: Object.fromEntries(Object.entries(q.scores).map(([k, v]) => [k, String(v)])) }; }
   if (!arg && draft && draft.id) draft = null;
-  if (!draft) draft = newDraft();
-  if (!state.students.length) { view.innerHTML = `<h1 class="page-title">Enter scores</h1><div class="panel empty"><p>Add your class first, then come back to enter a quiz.</p><p style="margin-top:16px"><a class="btn sun big" href="#/students">Add your class</a></p></div>`; return; }
-  const qs = state.quizzes.slice().sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : b.created - a.created);
-  const lv = draft.level ? level(draft.level) : null;
-  view.innerHTML = `
-  <h1 class="page-title">${draft.id ? 'Edit quiz' : 'Enter scores'}</h1>
-  <div class="stepbox">
-    <h2 class="stephead"><span class="sn">1</span>Which quiz?</h2>
-    <div class="lvpick" role="radiogroup" aria-label="Quiz">
-      ${state.levels.map(l => `<button class="lvbtn${l.id === draft.level ? ' on' : ''}" role="radio" aria-checked="${l.id === draft.level}" data-act="pick" data-l="${l.id}"><b>${l.id}</b><span>out of ${l.max}</span></button>`).join('')}
+  if (!draft) draft = { id: null, level: gbLevel, date: today(), max: level(gbLevel).max, scores: {} };
+  const lv = level(draft.level);
+  view.innerHTML = head(draft.id ? 'Edit quiz scores' : 'Enter scores', 'Pick the quiz, then type each score. Leave a score blank if the student was away.') + `
+  <div class="card">
+    <div class="qe-head">
+      <div class="levelpick" role="radiogroup" aria-label="Quiz level">${state.levels.map(l => `<button class="lvl${l.id === lv.id ? ' on' : ''}" role="radio" aria-checked="${l.id === lv.id}" data-act="qeLevel" data-l="${l.id}"><b>${l.id}</b><span>out of ${l.max}</span></button>`).join('')}</div>
+      <div class="qe-row"><label class="field">Quiz date<input type="date" value="${draft.date}" data-input="qeDate"></label><label class="field">Marked out of<input type="number" inputmode="numeric" min="1" max="500" value="${draft.max}" data-input="qeMax"></label></div>
     </div>
+    <div class="qe-list">${c.students.map((s, i) => `<div class="qe-item" data-sid="${s.id}"><label for="qe${i}">${esc(s.name)}</label><input id="qe${i}" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="${i === c.students.length - 1 ? 'done' : 'next'}" placeholder="Away" value="${esc(draft.scores[s.id] ?? '')}" data-input="qeScore"><span class="pct none" data-pc></span></div>`).join('')}</div>
   </div>
-  ${lv ? `<div class="stepbox">
-    <h2 class="stephead"><span class="sn">2</span>Type each score</h2>
-    <details class="opts"><summary><span>${draft.date === today() ? 'Today' : fmtDate(draft.date)}, out of ${draft.max}</span><span class="chg">Change</span></summary>
-      <div class="optgrid"><label class="field">Quiz date<input type="date" value="${draft.date}" data-input="date"></label><label class="field">Out of<input type="number" inputmode="numeric" min="1" max="500" value="${draft.max}" data-input="max"></label></div>
-    </details>
-    <p class="small muted" style="margin:10px 2px 12px">Leave it blank if a student was away.</p>
-    <div class="scores">
-      ${state.students.map((s, i) => `<div class="srow2" data-sid="${s.id}"><label class="nm" for="sc${i}">${esc(s.name)}</label><input id="sc${i}" type="number" inputmode="numeric" enterkeyhint="${i === state.students.length - 1 ? 'done' : 'next'}" min="0" max="${draft.max}" step="1" placeholder="away" value="${esc(draft.scores[s.id] ?? '')}" data-input="score" aria-describedby="pc${i}"><span class="pc" id="pc${i}"></span></div>`).join('')}
-    </div>
-  </div>
-  <div class="savebar"><span id="saveinfo"></span><div class="row">${draft.id ? '<a class="btn ghost sm onink" href="#/record">Cancel</a>' : ''}<button class="btn sun" data-act="saveQuiz">${draft.id ? 'Save changes' : 'Save quiz'}</button></div></div>` : ''}
-  ${qs.length ? `<details class="past"><summary>Past quizzes (${qs.length})</summary><div class="qlist">${qs.map(q => { const v = Object.values(q.scores); const a = v.length ? v.reduce((x, y) => x + y, 0) / v.length / q.max : null; return `<div class="qitem"><span class="lv">${q.level}</span><div><b>${fmtDate(q.date)}</b><div class="small muted">${v.length} students${a == null ? '' : ', average ' + pct(a)}</div></div><div class="row"><a class="btn ghost sm" href="#/record/${q.id}">Edit</a><button class="btn ghost sm" data-act="delQuiz" data-id="${q.id}" aria-label="Delete ${q.level} quiz from ${fmtDate(q.date)}">Delete</button></div></div>`; }).join('')}</div></details>` : ''}`;
-  if (lv) { $$('.srow2').forEach(updateRow); updateSaveInfo(); }
+  <div class="savebar"><span id="qeInfo"></span><div style="display:flex;gap:8px">${draft.id ? '<a class="btn ghost" style="color:#fff" href="#/gradebook">Cancel</a>' : ''}<button class="btn brand" data-act="qeSave">${draft.id ? 'Save changes' : 'Save quiz'}</button></div></div>`;
+  $$('.qe-item').forEach(qeRow); qeInfo();
 }
-function updateRow(row) {
-  const lv = level(draft.level), inp = $('input', row), raw = inp.value.trim(), pc = $('.pc', row);
-  inp.classList.remove('bad'); pc.className = 'pc';
-  if (raw === '') { pc.textContent = ''; return; }
+function qeRow(row) {
+  const inp = $('input', row), pc = $('[data-pc]', row), raw = inp.value.trim(), lv = level(draft.level);
+  inp.classList.remove('bad'); pc.className = 'pct none'; pc.textContent = '';
+  if (raw === '') return;
   const v = Number(raw);
-  if (!isFinite(v) || v < 0 || v > draft.max) { inp.classList.add('bad'); pc.classList.add('err'); pc.textContent = `Max ${draft.max}`; return; }
-  const p = v / draft.max; pc.textContent = pct(p); pc.classList.add(flagFor(p, lv));
+  if (!/^\d+(\.\d+)?$/.test(raw) || v > draft.max) { inp.classList.add('bad'); pc.className = 'pct risk'; pc.textContent = `Max ${draft.max}`; return; }
+  const p = v / draft.max; pc.className = 'pct ' + flagFor(p, lv); pc.textContent = pct(p);
 }
-function updateSaveInfo() {
-  const n = Object.values(draft.scores).filter(v => String(v).trim() !== '').length;
-  const el = $('#saveinfo'); if (el) el.textContent = `${n} of ${state.students.length} done`;
-}
-async function saveQuiz() {
-  const scores = {}; let bad = false;
-  for (const s of state.students) { const raw = String(draft.scores[s.id] ?? '').trim(); if (raw === '') continue; const v = Number(raw); if (!isFinite(v) || v < 0 || v > draft.max) { bad = true; continue; } scores[s.id] = v; }
-  if (bad) { toast(`Fix the scores in red. Each one must be between 0 and ${draft.max}.`); $('.srow2 input.bad')?.focus(); return; }
+function qeInfo() { const n = Object.values(draft.scores).filter(v => String(v).trim() !== '').length; const el = $('#qeInfo'); if (el) el.textContent = `${n} of ${cls().students.length} entered`; }
+function qeSave() {
+  const c = cls(), scores = {}; let bad = false;
+  for (const s of c.students) { const raw = String(draft.scores[s.id] ?? '').trim(); if (raw === '') continue; const v = Number(raw); if (!/^\d+(\.\d+)?$/.test(raw) || v > draft.max) { bad = true; continue; } scores[s.id] = v; }
+  if (bad) { toast(`Fix the scores marked in red. Each must be from 0 to ${draft.max}.`); $('.qe-item input.bad')?.focus(); return; }
   if (!Object.keys(scores).length) { toast('Enter at least one score before saving.'); return; }
-  const before = Object.fromEntries(state.students.map(s => [s.id, stat(s.id, level(draft.level)).flag]));
-  if (draft.id) { const q = state.quizzes.find(x => x.id === draft.id); Object.assign(q, { level: draft.level, date: draft.date, max: draft.max, scores }); }
-  else state.quizzes.push({ id: uid(), level: draft.level, date: draft.date, max: draft.max, created: Date.now(), scores });
-  save();
-  const lv = level(draft.level); let up = 0, risk = 0;
-  for (const s of state.students) { const f = stat(s.id, lv).flag; if (f === 'high' && before[s.id] !== 'high') up++; if (f === 'risk') risk++; }
-  const was = draft.id; draft = null;
-  toast(`${was ? 'Changes saved' : 'Quiz saved'}. ${up ? `${up} newly high performing on ${lv.id}!` : risk ? `${risk} at risk on ${lv.id}.` : ''}`);
-  if (up) confetti();
-  location.hash = '#/';
+  let id = draft.id;
+  if (id) { const q = c.quizzes.find(x => x.id === id); Object.assign(q, { level: draft.level, date: draft.date, max: draft.max, scores }); }
+  else { id = uid(); c.quizzes.push({ id, level: draft.level, date: draft.date, max: draft.max, created: Date.now(), scores }); }
+  const lvId = draft.level, was = draft.id; draft = null; save();
+  const risk = c.students.filter(s => stat(s.id, level(lvId)).flag === 'risk').length;
+  toast(`${was ? 'Changes saved' : `${lvId} quiz saved`}. ${risk ? `${risk} at risk on ${lvId}.` : `Nobody at risk on ${lvId}.`}`, { label: 'View gradebook', fn: () => { gbLevel = lvId; location.hash = '#/gradebook/' + lvId; } });
+  location.hash = '#/overview';
 }
 
-function students() {
-  view.innerHTML = `
-  <h1 class="page-title">Students</h1>
-  <div class="panel">
-    <label class="field">Add students<span class="hint">One name per line. You can paste a whole class list.</span><textarea id="names" rows="5" placeholder="Ava M&#10;Noah T&#10;Mia K" autocapitalize="words"></textarea></label>
-    <div class="row" style="margin-top:12px"><button class="btn sun big" data-act="addStudents">Add students</button></div>
-  </div>
-  <h2 class="sect">${state.students.length ? `${state.students.length} in class` : 'No students yet'}</h2>
-  ${state.students.length ? `<div class="slist">${state.students.map(s => `<div class="sitem" data-sid="${s.id}"><input type="text" value="${esc(s.name)}" aria-label="Name" data-input="sname" autocapitalize="words"><button class="btn ghost sm" data-act="delStudent" data-id="${s.id}" aria-label="Remove ${esc(s.name)}">Remove</button></div>`).join('')}</div><p class="small muted" style="margin-top:10px">Tap a name to fix a typo. Changes save as you type.</p>` : `<div class="panel empty"><p>Add names above, or look around first.</p><p style="margin-top:14px"><button class="btn ghost" data-act="demo">Try a demo class</button></p></div>`}`;
+function reports() {
+  const c = cls();
+  const tile = (ic, title, body, btns) => `<div class="card tile"><span class="ic">${icon(ic)}</span><h2>${title}</h2><p>${body}</p><div class="row">${btns}</div></div>`;
+  view.innerHTML = head('Reports &amp; export', `Print, download or back up ${esc(c.name)}.`) + `<div class="tiles">
+    ${tile('print', 'Class report', 'A printable summary of flags, averages and next steps. Print it or save it as a PDF.', `<a class="btn" href="#/report">Open report</a>`)}
+    ${tile('sheet', 'Excel workbook', 'A class summary plus every quiz at every level, ready for Excel.', `<button class="btn" data-act="xlsx">${icon('download')}Download .xlsx</button>`)}
+    ${tile('report', 'CSV summary', 'One row per student with latest scores and status, for other school systems.', `<button class="btn secondary" data-act="csv">${icon('download')}Download .csv</button>`)}
+    ${tile('sheet', 'Blank Excel tracker', 'The standalone spreadsheet version with the same flags and curriculum links.', `<a class="btn secondary" href="Year-5-Multiplication-Quiz-Tracker.xlsx" download>${icon('download')}Download</a>`)}
+    ${tile('lock', 'Back up and restore', 'Save every class to a file, or restore from one. Do this now and then: data lives only on this device.', `<button class="btn secondary" data-act="backup">${icon('download')}Back up</button><button class="btn secondary" data-act="restore">${icon('upload')}Restore</button>`)}
+    ${tile('link', 'Move to another device', 'Create a private link that loads this class on your laptop, phone or a co-teacher\'s device.', `<button class="btn secondary" data-act="shareData">Create class link</button>`)}
+  </div><input type="file" id="restoreFile" accept="application/json,.json" hidden>`;
 }
-
-function studentPage(id) {
-  const s = state.students.find(x => x.id === id);
-  if (!s) { location.hash = '#/'; return; }
-  const st = studentStats(id), ov = overall(st), next = nextStep(st);
-  view.innerHTML = `
-  <a class="back" href="#/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>My class</a>
-  <h1 class="page-title" style="margin-top:6px">${esc(s.name)}</h1>
-  <div class="row">${pill(ov)}</div>
-  ${next ? `<div class="callout"><b>Work on next</b><p>${esc(next)}</p></div>` : ''}
-  <div class="lrows">
-    ${state.levels.map(l => { const x = st[l.id]; return `<div class="lrow ${x.flag}">
-      <span class="lv">${l.id}</span>
-      <div class="lmain">${x.n ? `<b class="lp">${pct(x.latestPct)}</b><span class="small muted">${x.latest.score} out of ${x.latest.max}, ${fmtDate(x.latest.date)}</span>${x.n > 1 ? `<span class="small muted">Before: ${x.hist.slice(0, -1).slice(-4).map(h => pct(h.pct)).join(', ')}</span>` : ''}` : '<span class="muted">No score yet</span>'}</div>
-      ${x.n ? pill(x.flag) : ''}
-    </div>`; }).join('')}
-  </div>
-  <p class="small muted" style="margin-top:16px">Flags use the latest score for each quiz.</p>`;
+function report() {
+  const c = cls(); if (!c.students.length) return needStudents('Class report');
+  const E = everything(), rows = E.all.slice().sort((a, b) => ORDER[a.ov] - ORDER[b.ov] || a.s.name.localeCompare(b.s.name));
+  view.innerHTML = `<div class="page-head no-print"><div><a class="linkbtn" href="#/reports">Reports &amp; export</a><h1 style="margin-top:4px">Class report</h1></div><div class="actions"><button class="btn" data-act="print">${icon('print')}Print or save PDF</button></div></div>
+  <article class="report">
+    <h1>${esc(c.name)}: times tables report</h1>
+    <div class="rmeta">${c.teacher ? esc(c.teacher) + '. ' : ''}Prepared ${fmtLong(today())}. ${plural(c.students.length, 'student')}, ${plural(c.quizzes.length, 'quiz', 'quizzes')}.</div>
+    <div class="rkpis"><div><b>${E.counts.risk}</b><span>At risk</span></div><div><b>${E.counts.track}</b><span>On track</span></div><div><b>${E.counts.high}</b><span>High performing</span></div><div><b>${E.avg == null ? 'None' : pct(E.avg)}</b><span>Class average</span></div></div>
+    <h2>By quiz level</h2>
+    <table class="t"><thead><tr><th>Level</th><th>Quizzes</th><th>Class average</th><th>At risk</th><th>On track</th><th>High performing</th><th>Not assessed</th></tr></thead><tbody>${state.levels.map(l => { const x = E.lv[l.id]; return `<tr><td><b>${l.id}</b> <span class="muted small">${l.note}</span></td><td>${x.quizzes}</td><td>${x.avg == null ? '' : pct(x.avg)}</td><td>${x.counts.risk}</td><td>${x.counts.track}</td><td>${x.counts.high}</td><td>${x.counts.none}</td></tr>`; }).join('')}</tbody></table>
+    <h2>Students</h2>
+    <table class="t"><thead><tr><th>Student</th>${state.levels.map(l => `<th>${l.id}</th>`).join('')}<th>Status</th><th>Next step</th></tr></thead><tbody>${rows.map(a => `<tr><td><b>${esc(a.s.name)}</b></td>${state.levels.map(l => `<td>${a.st[l.id].n ? pct(a.st[l.id].latestPct) : ''}</td>`).join('')}<td>${FLAG[a.ov]}</td><td class="small">${esc(a.next)}</td></tr>`).join('')}</tbody></table>
+    <p class="small muted" style="margin-top:16px">Flags use each student's latest score. Cut-offs: ${state.levels.map(l => `${l.id} at risk below ${l.risk ? l.risk + '%' : 'n/a'}, high from ${l.high}%`).join('; ')}. Linked to the Australian Curriculum v9.0 (ACARA, CC BY 4.0).</p>
+  </article>`;
 }
 
 function settings() {
-  view.innerHTML = `
-  <h1 class="page-title">Settings</h1>
+  const c = cls();
+  view.innerHTML = head('Settings', 'Class details, flag cut-offs and your data.') + `<div class="settings">
+  <nav class="snav" aria-label="Settings sections"><a href="#s-class">Class details</a><a href="#s-classes">Classes</a><a href="#s-flags">Flag cut-offs</a><a href="#s-data">Data and privacy</a><a href="#s-about">About</a></nav>
   <div class="stack">
-    <div class="panel"><h2 class="sect" style="margin-top:0">Class</h2>
-      <div class="optgrid"><label class="field">Class name<input type="text" value="${esc(state.className)}" placeholder="5B" data-input="className"></label><label class="field">Teacher<input type="text" value="${esc(state.teacher)}" placeholder="Ms Nguyen" data-input="teacher"></label></div>
-    </div>
-    <div class="panel"><h2 class="sect" style="margin-top:0">Download and back up</h2>
-      <p class="small muted" style="margin-bottom:12px">Your data lives on this device only${memoryOnly ? '. This browser is blocking storage, so back up before you close the tab' : ''}.</p>
-      <div class="actions">
-        <button class="btn" data-act="xlsx">Download results (Excel)</button>
-        <button class="btn ghost" data-act="backup">Back up</button>
-        <button class="btn ghost" data-act="restore">Restore a backup</button>
-        <a class="btn ghost" href="Year-5-Multiplication-Quiz-Tracker.xlsx" download>Blank Excel tracker</a>
-      </div>
+    <section class="card" id="s-class"><div class="card-head"><div><h2>Class details</h2><p>Shown on reports and exports.</p></div></div><div class="card-body form3">
+      <label class="field">Class name<input type="text" value="${esc(c.name)}" data-input="cName"></label>
+      <label class="field">Teacher<input type="text" value="${esc(c.teacher)}" placeholder="Ms Nguyen" data-input="cTeacher"></label>
+      <label class="field">Year level<select data-change="cYear">${['3', '4', '5', '6'].map(y => `<option${c.year === y ? ' selected' : ''}>${y}</option>`).join('')}</select></label>
+    </div></section>
+    <section class="card" id="s-classes"><div class="card-head"><div><h2>Classes</h2><p>Keep several classes on this device and switch between them.</p></div><button class="btn secondary sm" data-act="newClass">${icon('plus')}New class</button></div>
+      <div class="list classlist">${state.classes.map(k => `<div class="li" style="cursor:default"><span class="li-main"><b>${esc(k.name)}${k.id === c.id ? ' <span class="badge track" style="margin-left:6px">Current</span>' : ''}</b><span>${plural(k.students.length, 'student')}, ${plural(k.quizzes.length, 'quiz', 'quizzes')}</span></span><span style="display:flex;gap:6px">${k.id === c.id ? '' : `<button class="btn secondary sm" data-act="switchClass" data-id="${k.id}">Switch</button>`}<button class="btn ghost sm" data-act="delClass" data-id="${k.id}" aria-label="Delete ${esc(k.name)}">${icon('trash')}</button></span></div>`).join('')}</div></section>
+    <section class="card" id="s-flags"><div class="card-head"><div><h2>Flag cut-offs</h2><p>Applies to every class. Earlier-year facts get a higher bar. 0-15 is extension, so it never flags at risk unless you set a number.</p></div><button class="btn ghost sm" data-act="resetLevels">Reset</button></div>
+      <div class="table-wrap lvtable"><table class="t"><thead><tr><th>Level</th><th>Curriculum</th><th>Usually out of</th><th>At risk below (%)</th><th>High performing from (%)</th></tr></thead><tbody>${state.levels.map(l => `<tr data-l="${l.id}"><td class="cell-name">${l.id}<small>${l.note}</small></td><td class="small muted">${l.code}</td><td><input type="number" inputmode="numeric" min="1" max="500" value="${l.max}" data-input="lMax" aria-label="${l.id} usually out of"></td><td><input type="number" inputmode="numeric" min="0" max="100" value="${l.risk}" data-input="lRisk" aria-label="${l.id} at risk below"></td><td><input type="number" inputmode="numeric" min="0" max="100" value="${l.high}" data-input="lHigh" aria-label="${l.id} high performing from"></td></tr>`).join('')}</tbody></table></div>
+      <div class="card-body lvrows">${state.levels.map(l => `<div class="lvrow" data-l="${l.id}"><b>${l.id} <span class="small muted">${l.note}</span></b><label>Out of<input type="number" inputmode="numeric" value="${l.max}" data-input="lMax"></label><label>At risk below %<input type="number" inputmode="numeric" value="${l.risk}" data-input="lRisk"></label><label>High from %<input type="number" inputmode="numeric" value="${l.high}" data-input="lHigh"></label></div>`).join('')}</div></section>
+    <section class="card" id="s-data"><div class="card-head"><div><h2>Data and privacy</h2><p>Everything is stored in this browser on this device. Nothing is sent to a server.</p></div></div><div class="card-body stack">
+      <dl class="kv"><dt>Stored</dt><dd>${memoryOnly ? 'Not saved: this browser is blocking storage. Back up before closing the tab.' : 'This browser, this device'}</dd><dt>Classes</dt><dd>${state.classes.length}</dd><dt>Last saved</dt><dd>${lastSaved ? lastSaved.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }) : 'Not changed this session'}</dd></dl>
+      <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn secondary" data-act="backup">${icon('download')}Back up</button><button class="btn secondary" data-act="restore">${icon('upload')}Restore</button><button class="btn secondary" data-act="demo">Load demo class</button><button class="btn secondary" style="color:var(--risk)" data-act="wipe">${icon('trash')}Delete all data</button></div>
       <input type="file" id="restoreFile" accept="application/json,.json" hidden>
-    </div>
-    <details class="panel adv"><summary><span><b>Flag cut-offs</b><span class="small muted">Change the marks that count as at risk or high performing</span></span></summary>
-      <div class="ltable">${state.levels.map(l => `<div class="lt" data-l="${l.id}"><b>${l.id}</b><label>Out of<input type="number" inputmode="numeric" min="1" max="500" value="${l.max}" data-input="lmax"></label><label>At risk below %<input type="number" inputmode="numeric" min="0" max="100" value="${l.risk}" data-input="lrisk"></label><label>High from %<input type="number" inputmode="numeric" min="0" max="100" value="${l.high}" data-input="lhigh"></label></div>`).join('')}</div>
-      <p class="small muted" style="margin:12px 0">0-15 is extension work, so it never flags at risk unless you set a number.</p>
-      <button class="btn ghost sm" data-act="resetLevels">Reset to defaults</button>
-    </details>
-    <div class="panel linkrows">
-      <a href="#/curriculum">Curriculum links (V9)<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
-      <button data-act="demo">Load the demo class<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
-      <button class="danger-text" data-act="wipe">Delete all data<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
-    </div>
-  </div>
-  <p class="foot">Times Tables Tracker v${esc(window.APP_VERSION || 'dev')}</p>`;
+    </div></section>
+    <section class="card" id="s-about"><div class="card-head"><div><h2>About</h2></div></div><div class="card-body"><dl class="kv"><dt>Version</dt><dd>${esc(window.APP_VERSION || 'dev')}</dd><dt>Curriculum</dt><dd><a href="#/help">Australian Curriculum v9 links</a></dd><dt>Source</dt><dd><a href="${REPO_URL}" target="_blank" rel="noopener">GitHub</a></dd></dl></div></section>
+  </div></div>`;
 }
 
 const CODES = [
@@ -354,14 +475,49 @@ const CODES = [
   ['AC9M5N06', 'Year 5', 'Multiply larger numbers by one- or two-digit numbers with efficient strategies, and check answers are reasonable.', ['0-12', '0-15']],
   ['AC9M5N07', 'Year 5', 'Solve division problems with efficient strategies and interpret remainders.', ['0-12', '0-15']],
 ];
-function curriculum() {
-  view.innerHTML = `
-  <a class="back" href="#/settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Settings</a>
-  <h1 class="page-title" style="margin-top:6px">Curriculum links</h1>
-  <p class="lede" style="margin-bottom:18px">Australian Curriculum v9. Plain-language summaries: see ACARA for the full wording.</p>
-  <div class="callout" style="margin-bottom:18px"><b>Why the levels are set this way</b><p>By the end of Year 4, V9 expects students to know their facts to 10 x 10. So in Year 5, trouble with the 0-5 or 0-10 quiz is the main warning sign. The 11, 12 and 15 times tables are not a V9 requirement: 0-12 is Year 5 practice and 0-15 is extension.</p></div>
-  <div class="codes">${CODES.map(([id, yr, txt, lv]) => `<div class="code"><div class="codetop"><span class="id">${id}</span><span class="yr">${yr}</span><span class="tags">${lv.map(x => `<span class="tag">${x}</span>`).join('')}</span></div><p>${txt}</p></div>`).join('')}</div>
-  <p class="small muted" style="margin-top:18px">Sources: <a href="https://v9.australiancurriculum.edu.au/" target="_blank" rel="noopener">ACARA Australian Curriculum v9.0</a> (CC BY 4.0) and the <a href="https://www.qcaa.qld.edu.au/downloads/aciqv9/mathematics/curriculum/ac9_maths_yr5_as_cd_alignment.pdf" target="_blank" rel="noopener">QCAA Year 5 alignment guide</a>.</p>`;
+function help() {
+  view.innerHTML = head('Help &amp; curriculum', 'How the tracker works, and how each quiz level links to the Australian Curriculum v9.') + `<div class="stack">
+    <div class="steps3">
+      <div class="card"><span class="num">1</span><h2>Add your students</h2><p class="muted small">Students page, Add students. Paste a whole class list at once.</p></div>
+      <div class="card"><span class="num">2</span><h2>Enter scores</h2><p class="muted small">Type into the gradebook like a spreadsheet, or use Enter scores for a quick list. Blank means away.</p></div>
+      <div class="card"><span class="num">3</span><h2>Act on the flags</h2><p class="muted small">Overview shows who needs attention. Each student has a next step linked to the curriculum.</p></div>
+    </div>
+    <div class="card"><div class="card-head"><div><h2>How flags work</h2><p>Each flag uses the student's latest score at that level. Change the cut-offs in Settings.</p></div></div>
+      <div class="table-wrap"><table class="t"><thead><tr><th>Level</th><th>At risk</th><th>High performing</th><th>Why</th></tr></thead><tbody>${state.levels.map(l => `<tr><td class="cell-name">${l.id}</td><td>${l.risk ? `Below ${l.risk}%` : 'Never (extension)'}</td><td>${l.high}% or more</td><td class="small muted">${l.note}</td></tr>`).join('')}</tbody></table></div>
+      <div class="card-body small muted" style="padding-top:12px">Overall status: <b>At risk</b> if at risk at any level. <b>High performing</b> if not at risk anywhere and high performing on 0-12 or 0-15. Otherwise <b>On track</b>.</div></div>
+    <div class="callout"><b>Why the levels are set this way</b>By the end of Year 4, V9 expects facts to 10 x 10. So in Year 5, trouble with the 0-5 or 0-10 quiz is the main warning sign. The 11, 12 and 15 times tables are not a V9 requirement: 0-12 is Year 5 practice and 0-15 is extension.</div>
+    <div class="card"><div class="card-head"><div><h2>Australian Curriculum v9 links</h2><p>Plain-language summaries. See ACARA for the full wording.</p></div></div><div class="codes">${CODES.map(([id, yr, txt, lv]) => `<div class="code"><div><div class="id">${id}</div><div class="yr">${yr}</div></div><p class="small">${txt}</p><div class="tags">${lv.map(x => `<span class="tag">${x}</span>`).join('')}</div></div>`).join('')}</div></div>
+    <div class="card desktop-only"><div class="card-head"><div><h2>Gradebook shortcuts</h2></div></div><div class="card-body small"><dl class="kv"><dt><kbd>Enter</kbd> or <kbd>Down</kbd></dt><dd>Next student</dd><dt><kbd>Shift</kbd> + <kbd>Enter</kbd> or <kbd>Up</kbd></dt><dd>Previous student</dd><dt><kbd>Tab</kbd></dt><dd>Next quiz</dd><dt>Paste</dt><dd>Fills down (and across) from the selected cell, straight from Excel</dd></dl></div></div>
+    <p class="small muted">Sources: <a href="https://v9.australiancurriculum.edu.au/" target="_blank" rel="noopener">ACARA Australian Curriculum v9.0</a> (CC BY 4.0) and the <a href="https://www.qcaa.qld.edu.au/downloads/aciqv9/mathematics/curriculum/ac9_maths_yr5_as_cd_alignment.pdf" target="_blank" rel="noopener">QCAA Year 5 alignment guide</a>.</p>
+  </div>`;
+}
+function more() {
+  view.innerHTML = head('More') + `<div class="card list morelist">
+    <a class="li" href="#/reports"><span class="li-main"><b>Reports &amp; export</b><span>Print, Excel, CSV, backup</span></span><span></span><span class="chev">${icon('chev')}</span></a>
+    <a class="li" href="#/settings"><span class="li-main"><b>Settings</b><span>Class details, classes, flag cut-offs</span></span><span></span><span class="chev">${icon('chev')}</span></a>
+    <a class="li" href="#/help"><span class="li-main"><b>Help &amp; curriculum</b><span>How flags work, V9 links</span></span><span></span><span class="chev">${icon('chev')}</span></a>
+    <button class="li" data-act="share"><span class="li-main"><b>Share the app</b><span>Link, QR code, or move a class</span></span><span></span><span class="chev">${icon('chev')}</span></button>
+  </div><p class="small subtle" style="margin-top:16px;text-align:center">Times Tables Tracker v${esc(window.APP_VERSION || 'dev')}. Data stays on this device.</p>`;
+}
+
+/* ---------- dialogs: students, quizzes, classes ---------- */
+function addStudentsDialog() {
+  openDialog(`<h2>Add students</h2><label class="field">Names<span class="hint">One per line. You can paste a column straight from Excel or your class list.</span><textarea id="newNames" rows="8" autofocus autocapitalize="words" placeholder="Ava M&#10;Noah T&#10;Mia K"></textarea></label><label class="field">Group (optional)<input type="text" id="newGroup" placeholder="For example, Wombats"></label><div class="dlg-actions"><button class="btn secondary" data-act="closeDialog">Cancel</button><button class="btn" data-act="addStudentsGo">Add students</button></div>`);
+}
+function addQuizDialog() {
+  const lv = level(gbLevel);
+  openDialog(`<h2>Add quiz</h2><p class="muted small">Adds a new column to the gradebook. You can type scores straight in.</p><div class="qe-row"><label class="field">Level<select id="aqLevel">${state.levels.map(l => `<option value="${l.id}"${l.id === lv.id ? ' selected' : ''}>${l.id}</option>`).join('')}</select></label><label class="field">Out of<input type="number" id="aqMax" inputmode="numeric" min="1" max="500" value="${lv.max}"></label></div><label class="field">Date<input type="date" id="aqDate" value="${today()}"></label><div class="dlg-actions"><button class="btn secondary" data-act="closeDialog">Cancel</button><button class="btn" data-act="addQuizGo">Add quiz</button></div>`);
+  $('#aqLevel').onchange = e => { $('#aqMax').value = level(e.target.value).max; };
+}
+function editQuizDialog(id) {
+  const q = cls().quizzes.find(x => x.id === id); if (!q) return;
+  openDialog(`<h2>${q.level} quiz, ${fmtDate(q.date)}</h2><p class="muted small">${plural(Object.keys(q.scores).length, 'score')} entered.</p><div class="qe-row"><label class="field">Date<input type="date" id="eqDate" value="${q.date}"></label><label class="field">Out of<input type="number" id="eqMax" inputmode="numeric" min="1" max="500" value="${q.max}"></label></div><div class="dlg-actions"><button class="btn secondary" style="color:var(--risk);margin-right:auto" data-act="delQuiz" data-id="${q.id}">${icon('trash')}Delete quiz</button><a class="btn secondary" href="#/enter/${q.id}" data-act="closeDialog">Edit as a list</a><button class="btn" data-act="editQuizGo" data-id="${q.id}">Save</button></div>`);
+}
+function newClassDialog() {
+  openDialog(`<h2>New class</h2><label class="field">Class name<input type="text" id="ncName" autofocus placeholder="5B"></label><label class="field">Teacher (optional)<input type="text" id="ncTeacher"></label><div class="dlg-actions"><button class="btn secondary" data-act="closeDialog">Cancel</button><button class="btn" data-act="newClassGo">Create class</button></div>`);
+}
+function classMenu(anchor) {
+  openMenu(anchor, `<div class="mh">Switch class</div>${state.classes.map(k => `<button role="menuitemradio" aria-checked="${k.id === state.activeId}" data-act="switchClass" data-id="${k.id}">${icon('class')}<span>${esc(k.name)}<span class="subtle small"> ${k.students.length}</span></span>${k.id === state.activeId ? `<span class="tick">${icon('check')}</span>` : ''}</button>`).join('')}<div class="sep"></div><button data-act="newClass">${icon('plus')}New class</button><a href="#/settings" data-act="closeMenu">${icon('settings')}Manage classes</a>`);
 }
 
 /* ---------- sharing ---------- */
@@ -369,7 +525,7 @@ const b64u = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x800
 const unb64u = str => { const s = atob(str.replace(/-/g, '+').replace(/_/g, '/')); const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; };
 async function pack(obj) {
   const json = JSON.stringify(obj);
-  if ('CompressionStream' in window) { try { const buf = await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer(); return 'z' + b64u(new Uint8Array(buf)); } catch (e) { /* fall through */ } }
+  if ('CompressionStream' in window) { try { const buf = await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer(); return 'z' + b64u(new Uint8Array(buf)); } catch (e) { /* fall back */ } }
   return 'j' + b64u(new TextEncoder().encode(json));
 }
 async function unpack(str) {
@@ -378,180 +534,250 @@ async function unpack(str) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 const here = () => (location.protocol.startsWith('http') ? location.origin + location.pathname : APP_URL);
-async function copy(text, msg) { try { await navigator.clipboard.writeText(text); toast(msg); } catch (e) { openModal(`<h2>Copy this link</h2><textarea readonly rows="4">${esc(text)}</textarea><button class="btn wide" data-act="close">Done</button>`); } }
+async function copy(text, msg) { try { await navigator.clipboard.writeText(text); toast(msg); } catch (e) { openDialog(`<h2>Copy this link</h2><textarea readonly rows="4">${esc(text)}</textarea><div class="dlg-actions"><button class="btn" data-act="closeDialog">Done</button></div>`); } }
 function loadScript(src) { return new Promise((res, rej) => { if ($(`script[src="${src}"]`)) return res(); const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
-async function shareModal() {
+async function shareDialog() {
   const url = here();
-  openModal(`<div class="sheet-grab" aria-hidden="true"></div><h2>Share the app</h2>
-    <div class="preview"><img src="og-image.png" alt="The picture people see when you share the link"><div class="meta"><b>Times Tables Tracker</b><span class="small muted">${esc(url.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</span></div></div>
-    <p class="small muted">Other teachers get their own empty class. Your students and scores are not shared.</p>
-    <div class="sharerow"><div class="qr" id="qr" aria-label="QR code for the app link"></div><div class="sharebtns">${navigator.share ? '<button class="btn sun big" data-act="shareApp">Share</button>' : ''}<button class="btn ${navigator.share ? 'ghost' : 'sun'} big" data-act="copyApp">Copy link</button></div></div>
-    ${state.students.length ? '<button class="linkbtn" data-act="shareData">Move my class to another device instead</button>' : ''}
-    <button class="btn ghost wide" data-act="close">Close</button>`);
+  openDialog(`<h2>Share Times Tables Tracker</h2>
+    <div class="preview"><img src="og-image.png" alt="The preview people see when you share the link"><div class="meta"><b>Times Tables Tracker</b><span class="muted">${esc(url.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</span></div></div>
+    <p class="small muted">Colleagues get their own empty gradebook. Your students and scores are not shared.</p>
+    <div class="sharerow"><div class="qr" id="qr" aria-label="QR code for the app link"></div><div class="btns">${navigator.share ? `<button class="btn" data-act="shareApp">${icon('share')}Share</button>` : ''}<button class="btn ${navigator.share ? 'secondary' : ''}" data-act="copyApp">${icon('link')}Copy link</button></div></div>
+    <div class="dlg-actions">${cls().students.length ? '<button class="btn ghost" data-act="shareData" style="margin-right:auto">Move this class to another device</button>' : ''}<button class="btn secondary" data-act="closeDialog">Close</button></div>`);
   try { await loadScript('vendor/qrcode.js'); const q = window.qrcode(0, 'M'); q.addData(url); q.make(); const el = $('#qr'); if (el) el.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); } catch (e) { $('#qr')?.remove(); }
 }
 async function shareData() {
-  if (!state.students.length) { toast('Add students first.'); return; }
-  const link = here() + '#data=' + await pack(state);
-  openModal(`<div class="sheet-grab" aria-hidden="true"></div><h2>Move your class</h2><p class="muted">Open this link on your other device (or send it to a co-teacher) to load your ${state.students.length} students and ${state.quizzes.length} quiz${state.quizzes.length === 1 ? '' : 'zes'} there.</p>
-    <div class="warn">It holds student names and scores. Only send it to school staff.</div>
+  const c = cls(); if (!c.students.length) { toast('Add students first.'); return; }
+  const link = here() + '#data=' + await pack({ v: 2, levels: state.levels, cls: c });
+  openDialog(`<h2>Move ${esc(c.name)} to another device</h2><p class="muted small">Open this link on your other device, or send it to a co-teacher. It loads ${plural(c.students.length, 'student')} and ${plural(c.quizzes.length, 'quiz', 'quizzes')}.</p>
+    <div class="warn">The link holds student names and scores. Only send it to school staff.</div>
     <textarea readonly id="dlink" rows="3" style="font-size:.8125rem">${esc(link)}</textarea>
-    <div class="sharebtns">${navigator.share ? '<button class="btn sun big" data-act="sendData">Share link</button>' : ''}<button class="btn ${navigator.share ? 'ghost' : 'sun'} big" data-act="copyData">Copy link</button><button class="btn ghost big" data-act="close">Close</button></div>`);
+    <div class="dlg-actions"><button class="btn secondary" data-act="closeDialog">Close</button>${navigator.share ? '<button class="btn secondary" data-act="sendData">Share link</button>' : ''}<button class="btn" data-act="copyData">${icon('link')}Copy link</button></div>`);
 }
 async function incoming() {
-  const m = location.hash.match(/^#data=(.+)$/);
-  if (!m) return;
-  history.replaceState(null, '', location.pathname + '#/');
+  const m = location.hash.match(/^#data=(.+)$/); if (!m) return;
+  history.replaceState(null, '', location.pathname + '#/overview');
   try {
-    const d = normalise(await unpack(m[1]));
-    if (!d.students.length) throw new Error('empty');
-    const ok = await confirmBox('Load a shared class?', `${d.className ? d.className + ': ' : ''}${d.students.length} students and ${d.quizzes.length} quizzes. ${state.students.length ? 'This replaces the ' + state.students.length + ' students already on this device.' : 'It will be saved on this device.'}`, 'Load class', false);
-    if (ok) { state = d; save(); toast('Class loaded.'); }
+    const d = await unpack(m[1]);
+    const levels = normLevels(d.levels || state.levels);
+    const k = normClass(d.cls || { name: d.className, teacher: d.teacher, students: d.students, quizzes: d.quizzes, id: d.id }, levels);
+    if (!k.students.length) throw new Error('empty');
+    const exists = state.classes.find(x => x.id === k.id);
+    const ok = await confirmBox(exists ? `Update ${k.name}?` : `Add ${k.name} to this device?`, `${plural(k.students.length, 'student')} and ${plural(k.quizzes.length, 'quiz', 'quizzes')}. ${exists ? 'This replaces the copy of this class already on this device.' : 'Your other classes are not changed.'}`, exists ? 'Update class' : 'Add class', false);
+    if (!ok) return;
+    const onlyBlank = state.classes.length === 1 && !state.classes[0].students.length;
+    if (exists) Object.assign(exists, k); else state.classes = onlyBlank ? [k] : [...state.classes, k];
+    state.activeId = k.id; save(); toast(`${k.name} loaded.`);
   } catch (e) { toast('That class link could not be read. Ask for a new one.'); }
 }
 
 /* ---------- import, export, demo ---------- */
 function download(name, blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+const fileSafe = s => s.replace(/[^\w\- ]+/g, '').trim() || 'class';
 async function exportXlsx() {
   toast('Building the Excel file...');
   try { await loadScript('vendor/xlsx.full.min.js'); } catch (e) { toast('Excel export could not load. Check your connection and try again.'); return; }
-  const X = window.XLSX, wb = X.utils.book_new(), { all } = everything();
+  const X = window.XLSX, wb = X.utils.book_new(), c = cls(), { all } = everything();
   const P = v => v == null ? '' : Math.round(v * 1000) / 1000;
-  const sum = [['Student', 'Group', ...state.levels.flatMap(l => [l.id + ' latest', l.id + ' flag']), 'Overall flag', 'Suggested next step']];
+  const sum = [['Student', 'Group', ...state.levels.flatMap(l => [l.id + ' latest', l.id + ' status']), 'Overall status', 'Suggested next step']];
   for (const a of all) sum.push([a.s.name, a.s.group, ...state.levels.flatMap(l => [a.st[l.id].n ? P(a.st[l.id].latestPct) : '', FLAG[a.st[l.id].flag]]), FLAG[a.ov], a.next]);
   const ws = X.utils.aoa_to_sheet(sum);
-  for (let r = 1; r < sum.length; r++) for (let i = 0; i < 4; i++) { const c = ws[X.utils.encode_cell({ r, c: 2 + i * 2 })]; if (c && typeof c.v === 'number') c.z = '0%'; }
+  for (let r = 1; r < sum.length; r++) for (let i = 0; i < 4; i++) { const cell = ws[X.utils.encode_cell({ r, c: 2 + i * 2 })]; if (cell && typeof cell.v === 'number') cell.z = '0%'; }
   ws['!cols'] = [{ wch: 26 }, { wch: 14 }, ...state.levels.flatMap(() => [{ wch: 11 }, { wch: 17 }]), { wch: 17 }, { wch: 62 }];
   X.utils.book_append_sheet(wb, ws, 'Class Summary');
   for (const l of state.levels) {
-    const qs = quizzesFor(l.id), rows = [['Student', ...qs.map(q => `${fmtDate(q.date)} (/${q.max})`), 'Quizzes sat', 'Latest %', 'Best %', 'Average %', 'Flag']];
+    const qs = quizzesFor(l.id), rows = [['Student', ...qs.map(q => `${fmtDate(q.date)} (/${q.max})`), 'Quizzes sat', 'Latest %', 'Best %', 'Average %', 'Status']];
     for (const a of all) { const x = a.st[l.id]; rows.push([a.s.name, ...qs.map(q => q.scores[a.s.id] ?? ''), x.n, x.n ? P(x.latestPct) : '', x.n ? P(x.best) : '', x.n ? P(x.avg) : '', FLAG[x.flag]]); }
     const w = X.utils.aoa_to_sheet(rows);
-    for (let r = 1; r < rows.length; r++) for (let i = 0; i < 3; i++) { const c = w[X.utils.encode_cell({ r, c: qs.length + 2 + i })]; if (c && typeof c.v === 'number') c.z = '0%'; }
+    for (let r = 1; r < rows.length; r++) for (let i = 0; i < 3; i++) { const cell = w[X.utils.encode_cell({ r, c: qs.length + 2 + i })]; if (cell && typeof cell.v === 'number') cell.z = '0%'; }
     w['!cols'] = [{ wch: 26 }, ...qs.map(() => ({ wch: 13 })), { wch: 11 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 17 }];
     X.utils.book_append_sheet(wb, w, 'Tables ' + l.id);
   }
-  const set = [['Class', state.className], ['Teacher', state.teacher], ['Exported', new Date().toLocaleString('en-AU')], [], ['Level', 'Usually out of', 'At risk below %', 'High performing from %', 'V9 anchor'], ...state.levels.map(l => [l.id, l.max, l.risk, l.high, l.code])];
+  const set = [['Class', c.name], ['Teacher', c.teacher], ['Year level', c.year], ['Exported', new Date().toLocaleString('en-AU')], [], ['Level', 'Usually out of', 'At risk below %', 'High performing from %', 'V9 anchor'], ...state.levels.map(l => [l.id, l.max, l.risk, l.high, l.code])];
   const w2 = X.utils.aoa_to_sheet(set); w2['!cols'] = [{ wch: 12 }, { wch: 16 }, { wch: 16 }, { wch: 22 }, { wch: 24 }];
   X.utils.book_append_sheet(wb, w2, 'Settings');
-  X.writeFile(wb, `Times tables ${state.className || 'class'} ${today()}.xlsx`);
+  X.writeFile(wb, `Times tables ${fileSafe(c.name)} ${today()}.xlsx`);
   toast('Excel file downloaded.');
+}
+function exportCsv() {
+  const c = cls(), { all } = everything(), q = v => `"${String(v).replace(/"/g, '""')}"`;
+  const lines = [['Student', 'Group', ...state.levels.map(l => l.id + ' latest %'), 'Overall status', 'Suggested next step'].map(q).join(',')];
+  for (const a of all) lines.push([a.s.name, a.s.group, ...state.levels.map(l => a.st[l.id].n ? Math.round(a.st[l.id].latestPct * 100) : ''), FLAG[a.ov], a.next].map(q).join(','));
+  download(`Times tables ${fileSafe(c.name)} ${today()}.csv`, new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' }));
+  toast('CSV downloaded.');
 }
 function backup() { download(`times-tables-backup-${today()}.json`, new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' })); toast('Backup downloaded.'); }
 async function restore(file) {
   try {
     const d = normalise(JSON.parse(await file.text()));
-    if (!d.students.length) throw new Error('empty');
-    if (state.students.length && !(await confirmBox('Restore this backup?', `It has ${d.students.length} students and ${d.quizzes.length} quizzes, and replaces the ${state.students.length} students on this device.`, 'Restore backup', false))) return;
-    state = d; save(); toast('Backup restored.'); render();
+    const n = d.classes.reduce((a, k) => a + k.students.length, 0); if (!n) throw new Error('empty');
+    if (!(await confirmBox('Restore this backup?', `It has ${plural(d.classes.length, 'class', 'classes')} and ${plural(n, 'student')}. It replaces everything on this device.`, 'Restore backup', false))) return;
+    const snap = snapshot(); state = d; save(); render(); toast('Backup restored.', { label: 'Undo', fn: () => restoreSnap(snap) });
   } catch (e) { toast('That file is not a Times Tables Tracker backup.'); }
 }
-function demoData() {
+function demoClass() {
   let seed = 20261203; const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const names = ['Ava M', 'Noah T', 'Mia K', 'Jack W', 'Isla R', 'Leo S', 'Zoe P', 'Oscar L', 'Ruby H', 'Kai N', 'Ella B', 'Hugo D', 'Amelie C', 'Finn O', 'Sofia G', 'Ari J', 'Chloe V', 'Max F', 'Evie A', 'Jasper Q', 'Matilda Y', 'Luca E', 'Harper I', 'Archie Z'];
-  const d = blank(); d.className = '5B (demo)'; d.teacher = 'Demo class';
-  d.students = names.map((n, i) => ({ id: 'd' + i, name: n, group: ['Wombats', 'Quokkas', 'Emus'][i % 3] }));
-  const ability = d.students.map((_, i) => i === 3 || i === 11 ? .38 + rnd() * .08 : i === 6 || i === 15 || i === 20 ? .97 + rnd() * .05 : .58 + rnd() * .34);
+  const k = newClass('5B (demo)'); k.id = 'demo5b'; k.teacher = 'Demo class';
+  k.students = names.map((n, i) => ({ id: 'd' + i, name: n, group: ['Wombats', 'Quokkas', 'Emus'][i % 3] }));
+  const ability = k.students.map((_, i) => i === 3 || i === 11 ? .38 + rnd() * .08 : i === 6 || i === 15 || i === 20 ? .97 + rnd() * .05 : .58 + rnd() * .34);
   const hard = { '0-5': -.2, '0-10': -.04, '0-12': .08, '0-15': .24 }, dates = ['2026-10-13', '2026-10-27', '2026-11-10', '2026-11-24'];
   let t = 1;
-  for (const lv of d.levels) dates.forEach((date, qi) => {
+  for (const lv of state.levels) dates.forEach((date, qi) => {
     if (lv.id === '0-15' && qi < 2) return;
     const scores = {};
-    d.students.forEach((s, i) => { if (rnd() < .05) return; const p = Math.max(.08, Math.min(1, ability[i] - hard[lv.id] + qi * .035 + (rnd() - .5) * .1)); scores[s.id] = Math.round(p * lv.max); });
-    d.quizzes.push({ id: 'q' + t, level: lv.id, date, max: lv.max, created: t++, scores });
+    k.students.forEach((s, i) => { if (rnd() < .05) return; const p = Math.max(.08, Math.min(1, ability[i] - hard[lv.id] + qi * .035 + (rnd() - .5) * .1)); scores[s.id] = Math.round(p * lv.max); });
+    k.quizzes.push({ id: 'q' + t, level: lv.id, date, max: lv.max, created: t++, scores });
   });
-  return d;
+  return k;
 }
 
 /* ---------- routing ---------- */
-function render() {
-  const h = location.hash.replace(/^#\/?/, ''), [name, arg] = h.split('/');
-  const map = { '': 'dashboard', record: 'record', students: 'students', student: 'dashboard', settings: 'settings', curriculum: 'settings' };
-  const navKey = map[name] ?? 'dashboard';
-  $$('.nav').forEach(n => { const on = n.dataset.nav === navKey; n.classList.toggle('on', on); if (on) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
-  $('#classname').textContent = state.students.length ? `${state.className || 'Year 5'}${state.teacher ? ', ' + state.teacher : ''}` : '';
-  if (name === 'record') record(arg); else if (name === 'students') students(); else if (name === 'student') studentPage(arg); else if (name === 'settings') settings(); else if (name === 'curriculum') curriculum(); else dashboard();
-  hideTip();
+const TITLES = { overview: 'Overview', gradebook: 'Gradebook', students: 'Students', enter: 'Enter scores', reports: 'Reports & export', report: 'Class report', settings: 'Settings', help: 'Help & curriculum', more: 'More' };
+function updateChrome() {
+  const c = cls(), E = c.students.length ? everything() : null;
+  $('#sideClass').textContent = c.name; $('#mClass').textContent = c.name;
+  const rc = $('#riskCount'); if (E && E.counts.risk) { rc.hidden = false; rc.textContent = E.counts.risk; } else rc.hidden = true;
+  $('#crumbs').innerHTML = `<span>${esc(c.name)}</span><span aria-hidden="true">/</span><b>${esc(TITLES[page] || '')}</b>`;
 }
-let lastRoute = '';
-addEventListener('hashchange', () => { if (location.hash.startsWith('#data=')) { incoming().then(render); return; } render(); if (location.hash !== lastRoute) { scrollTo(0, 0); lastRoute = location.hash; } });
+function render() { renderPage(); if (drawerSid) renderDrawer(); }
+function renderPage() {
+  const h = location.hash.replace(/^#\/?/, ''), [name, arg] = h.split('/');
+  page = TITLES[name] ? name : 'overview';
+  const navKey = page === 'report' ? 'reports' : page;
+  $$('[data-nav]').forEach(n => { const on = n.dataset.nav === navKey || (n.dataset.nav === 'more' && ['reports', 'settings', 'help'].includes(navKey) && n.classList.contains('tab')); n.classList.toggle('on', on); if (on) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
+  closeMenu();
+  ({ overview, gradebook, students, enter, reports, report, settings, help, more })[page](arg);
+  updateChrome();
+  document.title = `${TITLES[page]}: Times Tables Tracker`;
+}
+let lastHash = '';
+addEventListener('hashchange', () => {
+  if (location.hash.startsWith('#data=')) { incoming().then(render); return; }
+  render();
+  const base = location.hash.split('/')[1] || '';
+  if (base !== lastHash) { scrollTo(0, 0); lastHash = base; }
+});
 
 /* ---------- events ---------- */
 document.addEventListener('click', async e => {
+  const go = e.target.closest('tr[data-go]'); if (go && !e.target.closest('a,button')) { location.hash = go.dataset.go; return; }
   const el = e.target.closest('[data-act]'); if (!el) return;
-  const act = el.dataset.act;
-  if (act === 'close') closeModal();
-  else if (act === 'demo') {
-    if (state.students.length && !(await confirmBox('Load the demo class?', `This replaces the ${state.students.length} students and ${state.quizzes.length} quizzes on this device. Back up first if you need them.`, 'Load demo class'))) return;
-    state = demoData(); save(); waved = false; draft = null; toast('Demo class loaded. Have a look around.'); if (location.hash === '#/' || location.hash === '') render(); else location.hash = '#/';
-  }
-  else if (act === 'student') location.hash = '#/student/' + el.dataset.id;
+  const act = el.dataset.act, c = cls();
+  if (act === 'closeDialog') closeDialog();
+  else if (act === 'closeMenu') closeMenu();
+  else if (act === 'closeDrawer') closeDrawer();
+  else if (act === 'classMenu') { if (menu.hidden) classMenu(el); else closeMenu(); }
+  else if (act === 'share') shareDialog();
   else if (act === 'print') print();
-  else if (act === 'pick') { const lv = level(el.dataset.l), first = !draft.level; if (first || draft.max === level(draft.level).max) draft.max = lv.max; draft.level = lv.id; record(draft.id); if (first) { const i = $('.srow2 input'); if (i) { i.closest('.stepbox').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); } } }
-  else if (act === 'saveQuiz') saveQuiz();
-  else if (act === 'delQuiz') { const q = state.quizzes.find(x => x.id === el.dataset.id); if (q && await confirmBox('Delete this quiz?', `The ${q.level} quiz from ${fmtDate(q.date)} and its ${Object.keys(q.scores).length} scores will be removed.`, 'Delete quiz')) { state.quizzes = state.quizzes.filter(x => x !== q); save(); if (draft && draft.id === q.id) draft = null; toast('Quiz deleted.'); render(); } }
-  else if (act === 'addStudents') {
-    const names = $('#names').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-    if (!names.length) { toast('Type at least one name.'); return; }
-    const have = new Set(state.students.map(s => s.name.toLowerCase())); let added = 0;
-    for (const n of names) { if (have.has(n.toLowerCase()) || state.students.length >= 200) continue; state.students.push({ id: uid(), name: n.slice(0, 60), group: '' }); have.add(n.toLowerCase()); added++; }
-    save(); toast(added ? `${added} student${added > 1 ? 's' : ''} added.` : 'Those names are already in the class.'); render();
+  else if (act === 'student') openDrawer(el.dataset.id);
+  else if (act === 'addStudents') addStudentsDialog();
+  else if (act === 'addStudentsGo') {
+    const names = $('#newNames').value.split(/\r?\n|\t/).map(s => s.trim()).filter(Boolean), grp = $('#newGroup').value.trim().slice(0, 40);
+    if (!names.length) { $('#newNames').focus(); toast('Type at least one name.'); return; }
+    const have = new Set(c.students.map(s => s.name.toLowerCase())); let added = 0, dup = 0;
+    for (const n of names) { if (have.has(n.toLowerCase())) { dup++; continue; } if (c.students.length >= 300) break; c.students.push({ id: uid(), name: n.slice(0, 60), group: grp }); have.add(n.toLowerCase()); added++; }
+    closeDialog(); save(); render(); toast(`${plural(added, 'student')} added${dup ? `. ${dup} already in the class` : ''}.`);
   }
-  else if (act === 'delStudent') { const s = state.students.find(x => x.id === el.dataset.id); if (s && await confirmBox(`Remove ${s.name}?`, 'Their scores are removed from every quiz too.', `Remove ${s.name}`)) { state.students = state.students.filter(x => x !== s); state.quizzes.forEach(q => delete q.scores[s.id]); save(); toast(`${s.name} removed.`); render(); } }
-  else if (act === 'resetLevels') { state.levels = structuredClone(DEFAULT_LEVELS); save(); toast('Levels reset to defaults.'); render(); }
+  else if (act === 'delStudent') {
+    const s = c.students.find(x => x.id === el.dataset.id); if (!s) return;
+    if (!(await confirmBox(`Remove ${s.name}?`, 'Their scores are removed from every quiz in this class.', 'Remove student'))) return;
+    const snap = snapshot(); c.students = c.students.filter(x => x !== s); c.quizzes.forEach(q => delete q.scores[s.id]); save(); closeDrawer(); render();
+    toast(`${s.name} removed.`, { label: 'Undo', fn: () => restoreSnap(snap) });
+  }
+  else if (act === 'gbLevel') { gbLevel = el.dataset.l; location.hash = '#/gradebook/' + gbLevel; }
+  else if (act === 'addQuiz') addQuizDialog();
+  else if (act === 'addQuizGo') {
+    const lv = level($('#aqLevel').value), max = clampNum($('#aqMax').value, 1, 500, lv.max), date = $('#aqDate').value || today();
+    const q = { id: uid(), level: lv.id, date, max, created: Date.now(), scores: {} }; c.quizzes.push(q); save(); closeDialog();
+    gbLevel = lv.id; if (location.hash !== '#/gradebook/' + lv.id) location.hash = '#/gradebook/' + lv.id; else render();
+    setTimeout(() => { const first = $(`.cellin[data-q="${q.id}"]`); if (first) { first.focus(); first.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } }, 150);
+    toast(`${lv.id} quiz added. Type the scores down the new column.`);
+  }
+  else if (act === 'editQuiz') editQuizDialog(el.dataset.id);
+  else if (act === 'editQuizGo') { const q = c.quizzes.find(x => x.id === el.dataset.id); if (q) { q.date = $('#eqDate').value || q.date; q.max = clampNum($('#eqMax').value, 1, 500, q.max); save(); } closeDialog(); render(); toast('Quiz updated.'); }
+  else if (act === 'delQuiz') {
+    const q = c.quizzes.find(x => x.id === el.dataset.id); if (!q) return; closeDialog();
+    if (!(await confirmBox('Delete this quiz?', `The ${q.level} quiz from ${fmtDate(q.date)} and its ${plural(Object.keys(q.scores).length, 'score')} will be deleted.`, 'Delete quiz'))) return;
+    const snap = snapshot(); c.quizzes = c.quizzes.filter(x => x !== q); save(); render(); toast('Quiz deleted.', { label: 'Undo', fn: () => restoreSnap(snap) });
+  }
+  else if (act === 'stFilter') { stFilter = el.dataset.f; location.hash = '#/students/' + stFilter; }
+  else if (act === 'qeLevel') { const lv = level(el.dataset.l); if (draft.max === level(draft.level).max) draft.max = lv.max; draft.level = lv.id; enter(draft.id); }
+  else if (act === 'qeSave') qeSave();
+  else if (act === 'newClass') { closeMenu(); newClassDialog(); }
+  else if (act === 'newClassGo') { const name = $('#ncName').value.trim(); if (!name) { $('#ncName').focus(); return; } const k = newClass(name.slice(0, 60)); k.teacher = $('#ncTeacher').value.trim().slice(0, 60); state.classes.push(k); state.activeId = k.id; draft = null; save(); closeDialog(); location.hash = '#/overview'; render(); toast(`${k.name} created.`); }
+  else if (act === 'switchClass') { state.activeId = el.dataset.id; draft = null; closeMenu(); closeDrawer(); save(); render(); toast(`Switched to ${cls().name}.`); }
+  else if (act === 'delClass') {
+    const k = state.classes.find(x => x.id === el.dataset.id); if (!k) return;
+    if (!(await confirmBox(`Delete ${k.name}?`, `This deletes ${plural(k.students.length, 'student')} and ${plural(k.quizzes.length, 'quiz', 'quizzes')} from this device.`, 'Delete class'))) return;
+    const snap = snapshot(); state.classes = state.classes.filter(x => x !== k); if (!state.classes.length) state.classes = [newClass()]; if (state.activeId === k.id) state.activeId = state.classes[0].id; save(); render();
+    toast(`${k.name} deleted.`, { label: 'Undo', fn: () => restoreSnap(snap) });
+  }
+  else if (act === 'resetLevels') { state.levels = structuredClone(DEFAULT_LEVELS); save(); render(); toast('Cut-offs reset to defaults.'); }
+  else if (act === 'demo') {
+    const k = demoClass(), exists = state.classes.find(x => x.id === k.id);
+    if (exists) Object.assign(exists, k); else if (state.classes.length === 1 && !state.classes[0].students.length) state.classes = [k]; else state.classes.push(k);
+    state.activeId = k.id; draft = null; save(); location.hash = '#/overview'; render(); toast('Demo class loaded. Your other classes are not changed.');
+  }
+  else if (act === 'wipe') { if (await confirmBox('Delete all data?', `This deletes ${plural(state.classes.length, 'class', 'classes')} from this device. Back up first if you might need them.`, 'Delete everything')) { const snap = snapshot(); state = blank(); draft = null; save(); location.hash = '#/overview'; render(); toast('All data deleted.', { label: 'Undo', fn: () => restoreSnap(snap) }); } }
   else if (act === 'xlsx') exportXlsx();
+  else if (act === 'csv') exportCsv();
   else if (act === 'backup') backup();
-  else if (act === 'restore') $('#restoreFile').click();
-  else if (act === 'wipe') { if (await confirmBox('Delete all data?', `This removes ${state.students.length} students and ${state.quizzes.length} quizzes from this device. It cannot be undone.`, 'Delete all data')) { state = blank(); draft = null; save(); toast('All data deleted.'); location.hash = '#/'; render(); } }
-  else if (act === 'shareApp') { try { await navigator.share({ title: 'Times Tables Tracker', text: 'Track Year 5 times tables quizzes and see who needs a hand.', url: here() }); } catch (e) { /* cancelled */ } }
+  else if (act === 'restore') $('#restoreFile')?.click();
+  else if (act === 'shareApp') { try { await navigator.share({ title: 'Times Tables Tracker', text: 'A free gradebook for Year 5 times tables quizzes.', url: here() }); } catch (e) { /* cancelled */ } }
   else if (act === 'copyApp') copy(here(), 'Link copied.');
-  else if (act === 'shareData') shareData();
+  else if (act === 'shareData') { closeDialog(); shareData(); }
   else if (act === 'copyData') copy($('#dlink').value, 'Class link copied.');
   else if (act === 'sendData') { try { await navigator.share({ title: 'Times tables class data', url: $('#dlink').value }); } catch (e) { /* cancelled */ } }
 });
-$('#shareBtn').addEventListener('click', shareModal);
 document.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && e.target.matches('.srow2 input')) { e.preventDefault(); const all = $$('.srow2 input'); const n = all[all.indexOf(e.target) + 1]; if (n) { n.focus(); n.select(); } else { e.target.blur(); $('[data-act="saveQuiz"]').focus(); } }
+  const t = e.target;
+  if (e.key === 'Enter' && t.matches('tr.click[data-act="student"]')) { openDrawer(t.dataset.id); return; }
+  if (t.matches('.cellin')) {
+    if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); if (!gridMove(t, e.shiftKey && e.key === 'Enter' ? -1 : 1, 0) && e.key === 'Enter') t.blur(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); gridMove(t, -1, 0); }
+    else if (e.key === 'ArrowRight' && t.selectionEnd === t.value.length) { if (gridMove(t, 0, 1)) e.preventDefault(); }
+    else if (e.key === 'ArrowLeft' && t.selectionStart === 0) { if (gridMove(t, 0, -1)) e.preventDefault(); }
+    else if (e.key === 'Escape') t.blur();
+    return;
+  }
+  if (e.key === 'Enter' && t.matches('.qe-item input')) { e.preventDefault(); const all = $$('.qe-item input'), n = all[all.indexOf(t) + 1]; if (n) { n.focus(); n.select(); } else { t.blur(); $('[data-act="qeSave"]')?.focus(); } }
+  if (e.key === 'Enter' && t.id === 'ncName') { e.preventDefault(); $('[data-act="newClassGo"]').click(); }
 });
+document.addEventListener('focusin', e => { if (e.target.matches('.cellin')) e.target.select(); });
+document.addEventListener('focusout', e => { const t = e.target; if (t.matches && t.matches('.cellin') && t.parentElement.classList.contains('bad')) toast(`That score was not saved. Scores must be from 0 to the quiz's max mark.`); });
+document.addEventListener('paste', e => {
+  const t = e.target; if (!t.matches || !t.matches('.cellin')) return;
+  const text = (e.clipboardData || window.clipboardData).getData('text');
+  if (/[\n\t]/.test(text.trim())) { e.preventDefault(); gridPaste(t, text); }
+});
+let searchT;
 document.addEventListener('input', e => {
-  const t = e.target, k = t.dataset.input; if (!k) return;
-  if (k === 'score') { const row = t.closest('.srow2'); draft.scores[row.dataset.sid] = t.value; updateRow(row); updateSaveInfo(); }
-  else if (k === 'date') { draft.date = t.value || today(); $('.opts summary span').textContent = `${draft.date === today() ? 'Today' : fmtDate(draft.date)}, out of ${draft.max}`; }
-  else if (k === 'max') { draft.max = clampNum(t.value, 1, 500, level(draft.level).max); $('.opts summary span').textContent = `${draft.date === today() ? 'Today' : fmtDate(draft.date)}, out of ${draft.max}`; $$('.srow2').forEach(updateRow); }
-  else if (k === 'className' || k === 'teacher') { state[k] = t.value.slice(0, 60); save(); $('#classname').textContent = state.students.length ? `${state.className || 'Year 5'}${state.teacher ? ', ' + state.teacher : ''}` : ''; }
-  else if (k === 'sname') { const s = state.students.find(x => x.id === t.closest('.sitem').dataset.sid); if (t.value.trim()) { s.name = t.value.trim().slice(0, 60); save(); } }
-  else if (k === 'lmax' || k === 'lrisk' || k === 'lhigh') { const l = level(t.closest('.lt').dataset.l); if (t.value === '') return; if (k === 'lmax') l.max = clampNum(t.value, 1, 500, l.max); if (k === 'lrisk') l.risk = clampNum(t.value, 0, 100, l.risk); if (k === 'lhigh') l.high = clampNum(t.value, 0, 100, l.high); save(); }
+  const t = e.target, k = t.dataset.input, c = cls();
+  if (t.matches('.cellin')) { cellInput(t); return; }
+  if (!k) return;
+  if (k === 'gbSearch' || k === 'stSearch') { if (k === 'gbSearch') gbSearch = t.value; else stSearch = t.value; clearTimeout(searchT); searchT = setTimeout(() => { const pos = t.selectionStart; render(); const n = $(`[data-input="${k}"]`); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 160); }
+  else if (k === 'qeScore') { const row = t.closest('.qe-item'); draft.scores[row.dataset.sid] = t.value; qeRow(row); qeInfo(); }
+  else if (k === 'qeDate') draft.date = t.value || today();
+  else if (k === 'qeMax') { draft.max = clampNum(t.value, 1, 500, level(draft.level).max); $$('.qe-item').forEach(qeRow); }
+  else if (k === 'cName') { if (t.value.trim()) { c.name = t.value.trim().slice(0, 60); save(); } }
+  else if (k === 'cTeacher') { c.teacher = t.value.trim().slice(0, 60); save(); }
+  else if (k === 'sName' || k === 'sGroup') { const s = c.students.find(x => x.id === drawerSid); if (!s) return; if (k === 'sName') { if (t.value.trim()) { s.name = t.value.trim().slice(0, 60); $('#drawerTitle').textContent = s.name; } } else s.group = t.value.trim().slice(0, 40); clearTimeout(saveT); saveT = setTimeout(() => { save(); renderPage(); }, 400); }
+  else if (k === 'lMax' || k === 'lRisk' || k === 'lHigh') { if (t.value === '') return; const l = level(t.closest('[data-l]').dataset.l); if (k === 'lMax') l.max = clampNum(t.value, 1, 500, l.max); if (k === 'lRisk') l.risk = clampNum(t.value, 0, 100, l.risk); if (k === 'lHigh') l.high = clampNum(t.value, 0, 100, l.high); save(); }
 });
 document.addEventListener('change', e => {
-  if (e.target.id === 'restoreFile' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; }
+  const t = e.target;
+  if (t.dataset.change === 'stSort') { stSort = t.value; render(); }
+  if (t.dataset.change === 'cYear') { cls().year = t.value; save(); }
+  if (t.id === 'restoreFile' && t.files[0]) { restore(t.files[0]); t.value = ''; }
 });
-
-/* phone keyboard: hide the tab bar and keep Save above the keyboard while typing scores */
+/* phone keyboard: hide the tab bar and keep Save above the keyboard */
 let typingT;
-document.addEventListener('focusin', e => { if (e.target.matches('.srow2 input, .sitem input, textarea, .opts input')) { clearTimeout(typingT); document.body.classList.add('typing'); } });
+document.addEventListener('focusin', e => { if (e.target.matches('input, textarea')) { clearTimeout(typingT); document.body.classList.add('typing'); } });
 document.addEventListener('focusout', () => { typingT = setTimeout(() => document.body.classList.remove('typing'), 120); });
-if (window.visualViewport) {
-  const kb = () => document.documentElement.style.setProperty('--kb', Math.max(0, innerHeight - visualViewport.height - visualViewport.offsetTop) + 'px');
-  visualViewport.addEventListener('resize', kb); visualViewport.addEventListener('scroll', kb);
-}
+if (window.visualViewport) { const kb = () => document.documentElement.style.setProperty('--kb', Math.max(0, innerHeight - visualViewport.height - visualViewport.offsetTop) + 'px'); visualViewport.addEventListener('resize', kb); visualViewport.addEventListener('scroll', kb); }
 
-/* grid tooltip */
-const tip = $('#tip');
-function hideTip() { tip.hidden = true; }
-function showTip(cell, x, y) {
-  const r = +cell.dataset.r, c = +cell.dataset.c, b = bandOf(r, c);
-  let extra = '';
-  tip.innerHTML = `<b>${r} × ${c} = ${r * c}</b><br>In the ${b} quiz${extra ? '<br>' + extra : ''}`;
-  tip.hidden = false;
-  const w = tip.offsetWidth, hgt = tip.offsetHeight;
-  tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, x - w / 2)) + 'px';
-  tip.style.top = Math.max(8, y - hgt - 14) + 'px';
-}
-document.addEventListener('pointermove', e => { const c = e.target.closest?.('.tgrid .c[data-r]'); if (c && e.pointerType === 'mouse') showTip(c, e.clientX, e.clientY); else if (e.pointerType === 'mouse') hideTip(); });
-document.addEventListener('pointerdown', e => { const c = e.target.closest?.('.tgrid .c[data-r]'); if (c) showTip(c, e.clientX, e.clientY); else hideTip(); });
-addEventListener('scroll', hideTip, { passive: true });
-
-/* boot */
-$('#version').textContent = 'v' + (window.APP_VERSION || 'dev');
-incoming().then(() => { render(); lastRoute = location.hash; });
+/* ---------- boot ---------- */
+$('#version').textContent = 'Version ' + (window.APP_VERSION || 'dev');
+if (!location.hash || location.hash === '#' || location.hash === '#/') history.replaceState(null, '', location.pathname + '#/overview');
+incoming().then(() => { render(); lastHash = location.hash.split('/')[1] || ''; });
 })();
