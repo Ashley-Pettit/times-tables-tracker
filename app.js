@@ -7,12 +7,12 @@ const APP_URL = 'https://ashley-pettit.github.io/times-tables-tracker/';
 const FLAG = { risk: 'At risk', track: 'On track', high: 'High performing', none: 'Not yet assessed' };
 const DEFAULT_LEVELS = [
   { id: '0-5', top: 5, max: 50, risk: 80, high: 96, code: 'AC9M3A03', note: 'Year 3 facts' },
-  { id: '0-9', top: 9, max: 50, risk: 70, high: 94, code: 'AC9M4A02', note: 'Year 4 facts' },
+  { id: '0-10', top: 10, max: 50, risk: 70, high: 94, code: 'AC9M4A02', note: 'Year 4 facts' },
   { id: '0-12', top: 12, max: 50, risk: 60, high: 90, code: 'AC9M5A01, AC9M5N06', note: 'Year 5 consolidation' },
   { id: '0-15', top: 15, max: 40, risk: 0, high: 85, code: 'AC9M5N02', note: 'Extension' },
 ];
-const EXAMPLE = { '0-5': { high: 20, track: 3, risk: 1 }, '0-9': { high: 13, track: 9, risk: 2 }, '0-12': { high: 7, track: 13, risk: 4 }, '0-15': { high: 2, track: 14, none: 8 } };
-const RANGE = { '0-5': [0, 5], '0-9': [6, 9], '0-12': [10, 12], '0-15': [13, 15] };
+const EXAMPLE = { '0-5': { high: 20, track: 3, risk: 1 }, '0-10': { high: 13, track: 9, risk: 2 }, '0-12': { high: 7, track: 13, risk: 4 }, '0-15': { high: 2, track: 14, none: 8 } };
+const RANGE = { '0-5': [0, 5], '0-10': [6, 10], '0-12': [11, 12], '0-15': [13, 15] };
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -31,12 +31,12 @@ function normalise(s) {
   b.className = String(s.className || '').slice(0, 60);
   b.teacher = String(s.teacher || '').slice(0, 60);
   if (Array.isArray(s.levels)) b.levels = b.levels.map(d => {
-    const m = s.levels.find(x => x && x.id === d.id) || {};
+    const m = s.levels.find(x => x && (x.id === d.id || (d.id === '0-10' && x.id === '0-9'))) || {};
     return { ...d, max: clampNum(m.max, 1, 500, d.max), risk: clampNum(m.risk, 0, 100, d.risk), high: clampNum(m.high, 0, 100, d.high) };
   });
   if (Array.isArray(s.students)) b.students = s.students.filter(x => x && x.id && x.name).slice(0, 200).map(x => ({ id: String(x.id), name: String(x.name).slice(0, 60), group: String(x.group || '').slice(0, 40) }));
   const ids = new Set(b.students.map(x => x.id));
-  if (Array.isArray(s.quizzes)) b.quizzes = s.quizzes.filter(q => q && b.levels.some(l => l.id === q.level)).slice(0, 2000).map(q => {
+  if (Array.isArray(s.quizzes)) b.quizzes = s.quizzes.map(q => q && q.level === '0-9' ? { ...q, level: '0-10' } : q).filter(q => q && b.levels.some(l => l.id === q.level)).slice(0, 2000).map(q => {
     const scores = {};
     for (const [k, v] of Object.entries(q.scores || {})) if (ids.has(k) && typeof v === 'number' && isFinite(v) && v >= 0) scores[k] = v;
     return { id: String(q.id || uid()), level: q.level, date: /^\d{4}-\d{2}-\d{2}$/.test(q.date) ? q.date : today(), max: clampNum(q.max, 1, 500, b.levels.find(l => l.id === q.level).max), created: Number(q.created) || 0, scores };
@@ -69,9 +69,9 @@ function overall(st) {
 }
 function nextStep(st) {
   if (overall(st) === 'none') return '';
-  if (st['0-5'].flag === 'risk') return 'Rebuild 0-5 facts (AC9M3A03): small group, short daily practice.';
-  if (st['0-9'].flag === 'risk') return 'Target 6-9 facts (AC9M4A02): fact families and derived facts.';
-  if (st['0-12'].flag === 'risk') return 'Consolidate 10-12 facts and link them to fact families (AC9M5A01).';
+  if (st['0-5'].flag === 'risk') return 'Rebuild the 0 to 5 facts (AC9M3A03): small group, short daily practice.';
+  if (st['0-10'].flag === 'risk') return 'Target the 6 to 10 facts (AC9M4A02): fact families and derived facts.';
+  if (st['0-12'].flag === 'risk') return 'Practise the 11 and 12 facts and link them to fact families (AC9M5A01).';
   if (st['0-15'].flag === 'high') return 'Extend: multi-digit multiplication (AC9M5N06) and factors (AC9M5N02).';
   if (st['0-12'].flag === 'high') return 'Ready for the 0-15 extension quiz.';
   return 'Keep practising at the current level.';
@@ -91,7 +91,7 @@ function everything() {
 
 /* ---------- pieces ---------- */
 const pill = f => `<span class="pill ${f}">${FLAG[f]}</span>`;
-function bandOf(r, c) { const m = Math.max(r, c); return m <= 5 ? '0-5' : m <= 9 ? '0-9' : m <= 12 ? '0-12' : '0-15'; }
+function bandOf(r, c) { const m = Math.max(r, c); return m <= 5 ? '0-5' : m <= 10 ? '0-10' : m <= 12 ? '0-12' : '0-15'; }
 /* src[level] is a flag (whole square one colour) or counts by flag (tiles shared out like a waffle chart) */
 function cellFlags(src) {
   const out = Array.from({ length: 16 }, () => Array(16).fill('none'));
@@ -112,14 +112,14 @@ function gridSVG(flags, { numbers = true, wave = false, label = 'Times table gri
   const S = 22, O = numbers ? 20 : 2, W = O + 16 * S + 2, cf = cellFlags(flags);
   let h = `<svg class="tgrid${wave ? ' wave' : ''}" viewBox="0 0 ${W} ${W}" role="img" aria-label="${esc(label)}">`;
   if (numbers) for (let i = 0; i < 16; i++) {
-    const k = [5, 9, 12, 15].includes(i) ? ' key' : '';
+    const k = [5, 10, 12, 15].includes(i) ? ' key' : '';
     h += `<text class="hd${k}" x="${O + i * S + S / 2}" y="${O / 2}">${i}</text><text class="hd${k}" x="${O / 2}" y="${O + i * S + S / 2}">${i}</text>`;
   }
   for (let r = 0; r < 16; r++) for (let c = 0; c < 16; c++) {
     const f = cf[r][c];
     h += `<g class="cg" style="--i:${r + c}"><rect class="c ${f}${r === c ? ' d' : ''}" data-r="${r}" data-c="${c}" x="${O + c * S}" y="${O + r * S}" width="${S}" height="${S}" rx="4"/>${numbers ? `<text class="p" x="${O + c * S + S / 2}" y="${O + r * S + S / 2 + .5}">${r * c}</text>` : ''}</g>`;
   }
-  for (const t of [6, 10, 13, 16]) h += `<rect class="band" x="${O}" y="${O}" width="${t * S}" height="${t * S}" rx="6"/>`;
+  for (const t of [6, 11, 13, 16]) h += `<rect class="band" x="${O}" y="${O}" width="${t * S}" height="${t * S}" rx="6"/>`;
   return h + '</svg>';
 }
 function spark(vals) {
@@ -131,7 +131,7 @@ function spark(vals) {
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" vector-effect="non-scaling-stroke"/><path class="dot2" d="M${X(n - 1).toFixed(1)} ${Y(vals[n - 1]).toFixed(1)}h0" vector-effect="non-scaling-stroke"/><path class="dot" d="M${X(n - 1).toFixed(1)} ${Y(vals[n - 1]).toFixed(1)}h0" vector-effect="non-scaling-stroke"/></svg>`;
 }
 function miniBand(id) {
-  const t = { '0-5': 6, '0-9': 10, '0-12': 13, '0-15': 16 }[id], u = 2;
+  const t = { '0-5': 6, '0-10': 11, '0-12': 13, '0-15': 16 }[id], u = 2;
   return `<svg viewBox="0 0 36 36" aria-hidden="true"><rect x="2" y="2" width="32" height="32" rx="4" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".35"/><rect x="2" y="2" width="${t * u}" height="${t * u}" rx="3" fill="#FFD43B" stroke="currentColor" stroke-width="1.5"/></svg>`;
 }
 
@@ -144,7 +144,7 @@ function closeModal() { if (modal.open) modal.close(); }
 modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
 function confirmBox(title, body, yes, danger = true) {
   return new Promise(res => {
-    openModal(`<h2>${esc(title)}</h2><p class="muted">${esc(body)}</p><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-x="no">Cancel</button><button class="btn ${danger ? 'danger' : 'sun'}" data-x="yes">${esc(yes)}</button></div>`);
+    openModal(`<div class="sheet-grab" aria-hidden="true"></div><h2>${esc(title)}</h2><p class="muted">${esc(body)}</p><div class="sharebtns"><button class="btn ${danger ? 'danger' : 'sun'} big" data-x="yes">${esc(yes)}</button><button class="btn ghost big" data-x="no">Cancel</button></div>`);
     const done = v => { modal.removeEventListener('close', onClose); $('#modalBody').removeEventListener('click', onClick); closeModal(); res(v); };
     const onClick = e => { const x = e.target.closest('[data-x]'); if (x) done(x.dataset.x === 'yes'); };
     const onClose = () => done(false);
@@ -167,118 +167,105 @@ function confetti() {
 
 /* ---------- views ---------- */
 const view = $('#view');
-let waved = false, filter = 'all', sortBy = 'list';
+let waved = false;
 let draft = null;
+const GROUPS = [
+  ['risk', 'At risk', 'Below the cut-off on at least one quiz. Start here.'],
+  ['high', 'High performing', 'Strong on the Year 5 levels. Ready to stretch.'],
+  ['track', 'On track', 'Doing fine. Keep practising.'],
+  ['none', 'No scores yet', 'Enter a quiz to see how they are going.'],
+];
+const chip = (l, x) => `<span class="chip ${x.flag}"><i>${l.id}</i><b>${x.n ? pct(x.latestPct) : ''}</b></span>`;
 
 function intro() {
-  return `<section class="hero" style="margin-top:clamp(8px,6vh,70px)">
-    <div class="hero-head">
-      <h1>See your class's times tables at a glance.</h1>
-      <p class="lede">Enter quiz scores for 0-5, 0-9, 0-12 and 0-15. The grid fills in, and every student gets a flag: at risk, on track or high performing. Linked to the Australian Curriculum v9.</p>
+  return `<section class="welcome">
+    <div class="welcome-text">
+      <h1>Track your class's times tables.</h1>
+      <p class="lede">Enter quiz scores and see who needs help, who's on track and who's flying.</p>
+      <ol class="steps">
+        <li><b>Add your class</b><span>Paste in your students' names once.</span></li>
+        <li><b>Enter scores</b><span>After each 0-5, 0-10, 0-12 or 0-15 quiz.</span></li>
+        <li><b>See who needs help</b><span>Every student gets a flag straight away.</span></li>
+      </ol>
+      <div class="row"><a class="btn sun big" href="#/students">Add your class</a><button class="btn ghost big" data-act="demo">Try a demo class</button></div>
+      <p class="small muted privacy">Names and scores stay on this device. Nothing is uploaded.</p>
     </div>
-    <div class="hero-rest">
-      <div class="row"><a class="btn sun" href="#/students">Add your class</a><button class="btn ghost" data-act="demo">Try a demo class</button></div>
-      <p class="small muted" style="margin-top:18px;max-width:46ch">Names and scores stay in this browser on this device. Nothing is uploaded.</p>
-    </div>
-    <div class="gridwrap">${gridSVG(EXAMPLE, { wave: !waved, label: 'Example times table grid with four quiz levels' })}<p class="small muted" style="margin-top:8px">Example class. Each outlined square is one quiz level, and its tiles show how many students are high performing, on track or at risk.</p></div>
+    <div class="gridwrap welcome-grid" aria-hidden="true">${gridSVG(EXAMPLE, { wave: !waved, label: 'Times table grid' })}</div>
   </section>`;
 }
 
 function dashboard() {
   if (!state.students.length) { view.innerHTML = intro(); waved = true; return; }
   const { all, lv } = everything();
-  const counts = {}; for (const l of state.levels) counts[l.id] = lv[l.id].counts;
   const c = { risk: 0, track: 0, high: 0, none: 0 }; all.forEach(a => c[a.ov]++);
   const hasQuiz = state.quizzes.length > 0;
-  let rows = all.slice();
-  if (filter !== 'all') rows = rows.filter(a => a.ov === filter);
-  const avgOf = a => { const v = Object.values(a.st).filter(x => x.n).map(x => x.latestPct); return v.length ? v.reduce((p, q) => p + q, 0) / v.length : -1; };
-  if (sortBy === 'name') rows.sort((a, b) => a.s.name.localeCompare(b.s.name));
-  if (sortBy === 'low') rows.sort((a, b) => ({ risk: 0, track: 1, high: 2, none: 3 }[a.ov] - { risk: 0, track: 1, high: 2, none: 3 }[b.ov]) || avgOf(a) - avgOf(b));
-  if (sortBy === 'high') rows.sort((a, b) => avgOf(b) - avgOf(a));
-
   view.innerHTML = `
-  <section class="hero">
-    <div class="hero-head">
-      <h1>${hasQuiz ? headline(c, all.length) : 'Class list is ready. Time for a quiz.'}</h1>
-      <div class="counts no-print">
-        ${['risk', 'track', 'high'].map(k => `<button class="count ${k}${filter === k ? ' sel' : ''}" data-act="filter" data-f="${k}" aria-pressed="${filter === k}"><span class="n">${c[k]}</span><span class="l">${FLAG[k]}</span></button>`).join('')}
-      </div>
-    </div>
-    <div class="hero-rest">
-      <div class="legend">
-        ${state.levels.map(l => { const x = lv[l.id]; return `<div class="legend-row"><span class="sw ${x.flag}">${l.top}</span><div><b>${l.id} tables</b> <span class="small muted">${l.note}</span><div class="small muted">${x.quizzes ? `${x.counts.risk} at risk, ${x.counts.track} on track, ${x.counts.high} high performing` : 'No quiz yet'}</div></div>${spark(x.trend)}<span class="pct">${x.avg == null ? '' : pct(x.avg)}</span></div>`; }).join('')}
-      </div>
-      <div class="row no-print" style="margin-top:18px"><a class="btn sun" href="#/record">Enter quiz scores</a><button class="btn ghost" data-act="print">Print class report</button></div>
-    </div>
-    <div class="gridwrap">${gridSVG(counts, { wave: !waved, label: 'Times table grid. Each quiz level is a square, with tiles showing how many students are high performing, on track or at risk' })}
-      <p class="small muted" style="margin-top:8px">Each outlined square is a quiz level. Its tiles show the share of students who are high performing, on track or at risk. Tap a tile to see the fact.</p></div>
+  <section class="home-head">
+    <h1>${hasQuiz ? headline(c) : 'Your class is ready. Enter your first quiz.'}</h1>
+    <a class="btn sun big" href="#/record"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Enter quiz scores</a>
   </section>
-
-  <section class="stack">
-    <div>
-      <div class="tools">
-        <h2>Students ${filter !== 'all' ? `<span class="pill ${filter}" style="vertical-align:middle">${FLAG[filter]}</span>` : ''}</h2>
-        <div class="row no-print">
-          ${filter !== 'all' ? '<button class="btn ghost sm" data-act="filter" data-f="all">Show everyone</button>' : ''}
-          <label class="small muted" for="sortBy">Sort</label>
-          <select id="sortBy" data-change="sort"><option value="list"${sortBy === 'list' ? ' selected' : ''}>Class list order</option><option value="name"${sortBy === 'name' ? ' selected' : ''}>Name</option><option value="low"${sortBy === 'low' ? ' selected' : ''}>Needs help first</option><option value="high"${sortBy === 'high' ? ' selected' : ''}>Highest first</option></select>
-        </div>
-      </div>
-      ${rows.length ? `<table class="stable"><thead><tr><th>Student</th>${state.levels.map(l => `<th>${l.id}</th>`).join('')}<th>Overall</th><th class="next">Suggested next step</th></tr></thead><tbody>
-        ${rows.map(a => `<tr class="srow" data-act="student" data-id="${a.s.id}" tabindex="0"><td class="name">${esc(a.s.name)}</td>${state.levels.map(l => { const x = a.st[l.id]; return `<td class="lv" data-l="${l.id}"><span class="cellpct ${x.flag}">${x.n ? pct(x.latestPct) : '·'}</span></td>`; }).join('')}<td class="ov">${pill(a.ov)}</td><td class="next">${esc(a.next)}</td></tr>`).join('')}
-      </tbody></table>` : `<div class="panel empty">No students are ${FLAG[filter].toLowerCase()} right now.</div>`}
-    </div>
-  </section>
-  <div class="foot"><span>Flags use each student's latest score at each level. The percentage beside each level is the class average, with its trend across quizzes.</span><a href="#/curriculum">How the levels map to the curriculum</a></div>`;
+  ${hasQuiz ? `<section aria-label="Class average for each quiz">
+    <h2 class="sect">Class average</h2>
+    <div class="tiles">${state.levels.map(l => { const x = lv[l.id]; return `<div class="tile ${x.flag}"><span class="tl">${l.id}</span><span class="tp">${x.avg == null ? '' : pct(x.avg)}</span><span class="ts">${x.avg == null ? 'No quiz yet' : x.counts.risk ? `${x.counts.risk} at risk` : 'Nobody at risk'}</span></div>`; }).join('')}</div>
+  </section>` : ''}
+  ${GROUPS.map(([k, name, sub]) => {
+    const list = all.filter(a => a.ov === k); if (!list.length) return '';
+    return `<section class="group">
+      <h2 class="ghead ${k}"><span class="dot"></span>${name}<span class="gcount">${list.length}</span></h2>
+      <p class="gsub">${sub}</p>
+      <div class="cards">${list.map(a => `<a class="scard" href="#/student/${a.s.id}"><span class="nm">${esc(a.s.name)}</span><span class="chips">${state.levels.map(l => chip(l, a.st[l.id])).join('')}</span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>`).join('')}</div>
+    </section>`;
+  }).join('')}
+  <div class="foot no-print"><button class="linkbtn" data-act="print">Print this page</button><a href="#/curriculum">How the levels link to the curriculum</a></div>`;
   waved = true;
 }
-function headline(c, n) {
-  if (c.risk === 0 && c.high === 0) return `All ${n - c.none} students assessed are on track.`;
-  const a = c.risk ? `${c.risk} student${c.risk > 1 ? 's' : ''} at risk` : 'Nobody at risk';
-  const b = c.high ? `${c.high} high performing` : 'nobody high performing yet';
-  return `${a}, ${b}.`;
+function headline(c) {
+  if (!c.risk && !c.high) return 'Everyone assessed is on track.';
+  const a = c.risk ? `${c.risk} ${c.risk > 1 ? 'students need' : 'student needs'} help` : 'Nobody is at risk';
+  return `${a}${c.high ? `, ${c.high} ${c.high > 1 ? 'are' : 'is'} flying` : ''}.`;
 }
 
-function newDraft(levelId = '0-5') { const lv = level(levelId); return { id: null, level: lv.id, date: today(), max: lv.max, scores: {} }; }
+function newDraft(levelId = null) { const lv = levelId ? level(levelId) : null; return { id: null, level: levelId, date: today(), max: lv ? lv.max : 50, scores: {} }; }
 function record(arg) {
   if (arg && (!draft || draft.id !== arg)) { const q = state.quizzes.find(x => x.id === arg); if (q) draft = { id: q.id, level: q.level, date: q.date, max: q.max, scores: Object.fromEntries(Object.entries(q.scores).map(([k, v]) => [k, String(v)])) }; }
   if (!arg && draft && draft.id) draft = null;
   if (!draft) draft = newDraft();
-  if (!state.students.length) { view.innerHTML = `<div class="page-head"><div><h1>Enter scores</h1></div></div><div class="panel empty"><p>Add your class first, then come back to enter a quiz.</p><p style="margin-top:14px"><a class="btn sun" href="#/students">Add your class</a></p></div>`; return; }
-  const lv = level(draft.level);
+  if (!state.students.length) { view.innerHTML = `<h1 class="page-title">Enter scores</h1><div class="panel empty"><p>Add your class first, then come back to enter a quiz.</p><p style="margin-top:16px"><a class="btn sun big" href="#/students">Add your class</a></p></div>`; return; }
   const qs = state.quizzes.slice().sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : b.created - a.created);
+  const lv = draft.level ? level(draft.level) : null;
   view.innerHTML = `
-  <div class="page-head"><div><h1>${draft.id ? 'Edit quiz' : 'Enter scores'}</h1><p>Pick the quiz level, then type each student's raw score. Leave a score blank if the student was away.</p></div></div>
-  <div class="panel">
-    <div class="lvpick" role="radiogroup" aria-label="Quiz level">
-      ${state.levels.map(l => `<button class="lvbtn${l.id === draft.level ? ' on' : ''}" role="radio" aria-checked="${l.id === draft.level}" data-act="pick" data-l="${l.id}">${miniBand(l.id)}<b>${l.id}</b><span>out of ${l.max}</span></button>`).join('')}
+  <h1 class="page-title">${draft.id ? 'Edit quiz' : 'Enter scores'}</h1>
+  <div class="stepbox">
+    <h2 class="stephead"><span class="sn">1</span>Which quiz?</h2>
+    <div class="lvpick" role="radiogroup" aria-label="Quiz">
+      ${state.levels.map(l => `<button class="lvbtn${l.id === draft.level ? ' on' : ''}" role="radio" aria-checked="${l.id === draft.level}" data-act="pick" data-l="${l.id}"><b>${l.id}</b><span>out of ${l.max}</span></button>`).join('')}
     </div>
-    <div class="rform">
-      <label class="field">Quiz date<input type="date" id="qdate" value="${draft.date}" data-input="date"></label>
-      <label class="field">Marked out of<input type="number" id="qmax" inputmode="numeric" min="1" max="500" value="${draft.max}" data-input="max"><span class="hint">Usual max for ${lv.id} is ${lv.max}. Change it for a one-off quiz.</span></label>
-    </div>
-    <div class="scores">
-      ${state.students.map((s, i) => `<div class="srow2" data-sid="${s.id}"><label class="nm" for="sc${i}">${esc(s.name)}</label><input id="sc${i}" type="number" inputmode="numeric" min="0" max="${draft.max}" step="1" placeholder="away" value="${esc(draft.scores[s.id] ?? '')}" data-input="score" aria-describedby="pc${i}"><span class="pc" id="pc${i}"></span><span class="fl"></span></div>`).join('')}
-    </div>
-    <div class="savebar"><span id="saveinfo"></span><div class="row">${draft.id ? '<a class="btn ghost sm" style="color:inherit" href="#/record">Cancel</a>' : ''}<button class="btn sun" data-act="saveQuiz">${draft.id ? 'Save changes' : 'Save quiz'}</button></div></div>
   </div>
-  <h2 style="margin:34px 0 14px">Saved quizzes</h2>
-  ${qs.length ? `<div class="qlist">${qs.map(q => { const v = Object.values(q.scores); const a = v.length ? v.reduce((x, y) => x + y, 0) / v.length / q.max : null; return `<div class="qitem"><span class="lv">${q.level}</span><div><b>${fmtDate(q.date)}</b><div class="small muted">${v.length} sat, out of ${q.max}${a == null ? '' : ', class average ' + pct(a)}</div></div><div class="row"><a class="btn ghost sm" href="#/record/${q.id}">Edit</a><button class="btn ghost sm" data-act="delQuiz" data-id="${q.id}">Delete</button></div></div>`; }).join('')}</div>` : '<div class="panel empty">No quizzes saved yet.</div>'}`;
-  $$('.srow2').forEach(updateRow); updateSaveInfo();
+  ${lv ? `<div class="stepbox">
+    <h2 class="stephead"><span class="sn">2</span>Type each score</h2>
+    <details class="opts"><summary><span>${draft.date === today() ? 'Today' : fmtDate(draft.date)}, out of ${draft.max}</span><span class="chg">Change</span></summary>
+      <div class="optgrid"><label class="field">Quiz date<input type="date" value="${draft.date}" data-input="date"></label><label class="field">Out of<input type="number" inputmode="numeric" min="1" max="500" value="${draft.max}" data-input="max"></label></div>
+    </details>
+    <p class="small muted" style="margin:10px 2px 12px">Leave it blank if a student was away.</p>
+    <div class="scores">
+      ${state.students.map((s, i) => `<div class="srow2" data-sid="${s.id}"><label class="nm" for="sc${i}">${esc(s.name)}</label><input id="sc${i}" type="number" inputmode="numeric" enterkeyhint="${i === state.students.length - 1 ? 'done' : 'next'}" min="0" max="${draft.max}" step="1" placeholder="away" value="${esc(draft.scores[s.id] ?? '')}" data-input="score" aria-describedby="pc${i}"><span class="pc" id="pc${i}"></span></div>`).join('')}
+    </div>
+  </div>
+  <div class="savebar"><span id="saveinfo"></span><div class="row">${draft.id ? '<a class="btn ghost sm onink" href="#/record">Cancel</a>' : ''}<button class="btn sun" data-act="saveQuiz">${draft.id ? 'Save changes' : 'Save quiz'}</button></div></div>` : ''}
+  ${qs.length ? `<details class="past"><summary>Past quizzes (${qs.length})</summary><div class="qlist">${qs.map(q => { const v = Object.values(q.scores); const a = v.length ? v.reduce((x, y) => x + y, 0) / v.length / q.max : null; return `<div class="qitem"><span class="lv">${q.level}</span><div><b>${fmtDate(q.date)}</b><div class="small muted">${v.length} students${a == null ? '' : ', average ' + pct(a)}</div></div><div class="row"><a class="btn ghost sm" href="#/record/${q.id}">Edit</a><button class="btn ghost sm" data-act="delQuiz" data-id="${q.id}" aria-label="Delete ${q.level} quiz from ${fmtDate(q.date)}">Delete</button></div></div>`; }).join('')}</div></details>` : ''}`;
+  if (lv) { $$('.srow2').forEach(updateRow); updateSaveInfo(); }
 }
 function updateRow(row) {
-  const lv = level(draft.level), inp = $('input', row), raw = inp.value.trim();
-  const pc = $('.pc', row), fl = $('.fl', row);
-  inp.classList.remove('bad');
-  if (raw === '') { pc.textContent = ''; fl.innerHTML = ''; return; }
+  const lv = level(draft.level), inp = $('input', row), raw = inp.value.trim(), pc = $('.pc', row);
+  inp.classList.remove('bad'); pc.className = 'pc';
+  if (raw === '') { pc.textContent = ''; return; }
   const v = Number(raw);
-  if (!isFinite(v) || v < 0 || v > draft.max) { inp.classList.add('bad'); pc.textContent = ''; fl.innerHTML = `<span class="small" style="color:var(--risk)">0 to ${draft.max}</span>`; return; }
-  const p = v / draft.max; pc.textContent = pct(p); fl.innerHTML = pill(flagFor(p, lv));
+  if (!isFinite(v) || v < 0 || v > draft.max) { inp.classList.add('bad'); pc.classList.add('err'); pc.textContent = `Max ${draft.max}`; return; }
+  const p = v / draft.max; pc.textContent = pct(p); pc.classList.add(flagFor(p, lv));
 }
 function updateSaveInfo() {
   const n = Object.values(draft.scores).filter(v => String(v).trim() !== '').length;
-  const el = $('#saveinfo'); if (el) el.textContent = `${n} of ${state.students.length} scores entered`;
+  const el = $('#saveinfo'); if (el) el.textContent = `${n} of ${state.students.length} done`;
 }
 async function saveQuiz() {
   const scores = {}; let bad = false;
@@ -292,93 +279,89 @@ async function saveQuiz() {
   const lv = level(draft.level); let up = 0, risk = 0;
   for (const s of state.students) { const f = stat(s.id, lv).flag; if (f === 'high' && before[s.id] !== 'high') up++; if (f === 'risk') risk++; }
   const was = draft.id; draft = null;
-  toast(`${was ? 'Changes saved' : 'Quiz saved'}. ${up ? `${up} student${up > 1 ? 's' : ''} newly high performing on ${lv.id}.` : risk ? `${risk} at risk on ${lv.id}.` : ''}`);
+  toast(`${was ? 'Changes saved' : 'Quiz saved'}. ${up ? `${up} newly high performing on ${lv.id}!` : risk ? `${risk} at risk on ${lv.id}.` : ''}`);
   if (up) confetti();
   location.hash = '#/';
 }
 
 function students() {
   view.innerHTML = `
-  <div class="page-head"><div><h1>Students</h1><p>Type or paste your class list once. Tap a name on the Class page to see that student's progress.</p></div></div>
-  <div class="two">
-    <div class="panel">
-      <label class="field">Add students<span class="hint">One name per line. Paste straight from a class list.</span><textarea id="names" placeholder="Ava M&#10;Noah T&#10;Mia K"></textarea></label>
-      <div class="row" style="margin-top:12px"><button class="btn sun" data-act="addStudents">Add students</button></div>
-    </div>
-    <div>
-      <h2 style="margin-bottom:12px">${state.students.length} in class</h2>
-      ${state.students.length ? `<div class="slist">${state.students.map(s => `<div class="sitem" data-sid="${s.id}"><input type="text" value="${esc(s.name)}" aria-label="Name" data-input="sname"><input class="grp" type="text" value="${esc(s.group)}" placeholder="Group" aria-label="Group for ${esc(s.name)}" data-input="sgroup"><a class="btn ghost sm" href="#/student/${s.id}">View</a><button class="btn ghost sm" data-act="delStudent" data-id="${s.id}" aria-label="Remove ${esc(s.name)}">Remove</button></div>`).join('')}</div>` : `<div class="panel empty">No students yet. Add them on the left, or <button class="btn ghost sm" data-act="demo">try a demo class</button></div>`}
-    </div>
-  </div>`;
+  <h1 class="page-title">Students</h1>
+  <div class="panel">
+    <label class="field">Add students<span class="hint">One name per line. You can paste a whole class list.</span><textarea id="names" rows="5" placeholder="Ava M&#10;Noah T&#10;Mia K" autocapitalize="words"></textarea></label>
+    <div class="row" style="margin-top:12px"><button class="btn sun big" data-act="addStudents">Add students</button></div>
+  </div>
+  <h2 class="sect">${state.students.length ? `${state.students.length} in class` : 'No students yet'}</h2>
+  ${state.students.length ? `<div class="slist">${state.students.map(s => `<div class="sitem" data-sid="${s.id}"><input type="text" value="${esc(s.name)}" aria-label="Name" data-input="sname" autocapitalize="words"><button class="btn ghost sm" data-act="delStudent" data-id="${s.id}" aria-label="Remove ${esc(s.name)}">Remove</button></div>`).join('')}</div><p class="small muted" style="margin-top:10px">Tap a name to fix a typo. Changes save as you type.</p>` : `<div class="panel empty"><p>Add names above, or look around first.</p><p style="margin-top:14px"><button class="btn ghost" data-act="demo">Try a demo class</button></p></div>`}`;
 }
 
 function studentPage(id) {
   const s = state.students.find(x => x.id === id);
   if (!s) { location.hash = '#/'; return; }
-  const st = studentStats(id), ov = overall(st), flags = {}; for (const l of state.levels) flags[l.id] = st[l.id].flag;
+  const st = studentStats(id), ov = overall(st), next = nextStep(st);
   view.innerHTML = `
-  <p style="margin:10px 0"><a href="#/">Back to class</a></p>
-  <div class="sp-head">
-    <div><h1>${esc(s.name)}</h1><div class="row" style="margin-top:12px">${pill(ov)}${s.group ? `<span class="muted">${esc(s.group)}</span>` : ''}</div>
-      ${nextStep(st) ? `<div class="callout" style="margin-top:16px"><b>Suggested next step</b><p>${esc(nextStep(st))}</p></div>` : ''}</div>
-    <div class="gridwrap">${gridSVG(flags, { numbers: false, label: 'Grid coloured by this student\'s latest result at each level' })}</div>
+  <a class="back" href="#/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>My class</a>
+  <h1 class="page-title" style="margin-top:6px">${esc(s.name)}</h1>
+  <div class="row">${pill(ov)}</div>
+  ${next ? `<div class="callout"><b>Work on next</b><p>${esc(next)}</p></div>` : ''}
+  <div class="lrows">
+    ${state.levels.map(l => { const x = st[l.id]; return `<div class="lrow ${x.flag}">
+      <span class="lv">${l.id}</span>
+      <div class="lmain">${x.n ? `<b class="lp">${pct(x.latestPct)}</b><span class="small muted">${x.latest.score} out of ${x.latest.max}, ${fmtDate(x.latest.date)}</span>${x.n > 1 ? `<span class="small muted">Before: ${x.hist.slice(0, -1).slice(-4).map(h => pct(h.pct)).join(', ')}</span>` : ''}` : '<span class="muted">No score yet</span>'}</div>
+      ${x.n ? pill(x.flag) : ''}
+    </div>`; }).join('')}
   </div>
-  <div class="lvcards">
-    ${state.levels.map(l => { const x = st[l.id]; return `<div class="panel"><div class="level-top"><h3>${l.id} tables</h3>${pill(x.flag)}</div>
-      ${x.n ? `<div class="stats3"><div><b>${pct(x.latestPct)}</b><span>Latest (${x.latest.score}/${x.latest.max})</span></div><div><b>${pct(x.best)}</b><span>Best</span></div><div><b>${pct(x.avg)}</b><span>Average${x.delta == null || Math.abs(x.delta) < .005 ? '' : `, latest is ${x.delta > 0 ? 'up' : 'down'} ${Math.abs(Math.round(x.delta * 100))} pts`}</span></div></div>
-      ${x.n > 1 ? spark(x.hist.map(h => h.pct)) : ''}
-      <div class="attempts">${x.hist.map(h => `<span>${fmtDate(h.date)}: <b>${h.score}</b>/${h.max}</span>`).join('')}</div>` : `<p class="muted" style="margin-top:10px">No ${l.id} quiz yet.</p>`}
-      <p class="small muted" style="margin-top:10px">At risk below ${l.risk ? l.risk + '%' : 'n/a (extension level)'}. High performing from ${l.high}%.</p></div>`; }).join('')}
-  </div>`;
+  <p class="small muted" style="margin-top:16px">Flags use the latest score for each quiz.</p>`;
 }
 
 function settings() {
   view.innerHTML = `
-  <div class="page-head"><div><h1>Settings</h1><p>Set your marks and flag cut-offs, and move your data in or out.</p></div></div>
+  <h1 class="page-title">Settings</h1>
   <div class="stack">
-    <div class="panel"><h2 style="margin-bottom:14px">Class</h2>
-      <div class="rform" style="margin:0"><label class="field">Class name<input type="text" value="${esc(state.className)}" placeholder="5B" data-input="className"></label><label class="field">Teacher<input type="text" value="${esc(state.teacher)}" placeholder="Ms Nguyen" data-input="teacher"></label></div>
+    <div class="panel"><h2 class="sect" style="margin-top:0">Class</h2>
+      <div class="optgrid"><label class="field">Class name<input type="text" value="${esc(state.className)}" placeholder="5B" data-input="className"></label><label class="field">Teacher<input type="text" value="${esc(state.teacher)}" placeholder="Ms Nguyen" data-input="teacher"></label></div>
     </div>
-    <div class="panel"><h2 style="margin-bottom:6px">Quiz levels and flags</h2><p class="muted small" style="margin-bottom:12px;max-width:70ch">Earlier-year facts get a higher bar. The 0-15 quiz is extension work, so its at-risk cut-off is 0 (off) by default.</p>
-      <table class="ltable"><thead><tr><th>Level</th><th>Usually out of</th><th>At risk below (%)</th><th>High performing from (%)</th></tr></thead><tbody>
-      ${state.levels.map(l => `<tr data-l="${l.id}"><td><b>${l.id}</b><div class="small muted">${l.note}</div></td><td><input type="number" inputmode="numeric" min="1" max="500" value="${l.max}" data-input="lmax" aria-label="${l.id} max mark"></td><td><input type="number" inputmode="numeric" min="0" max="100" value="${l.risk}" data-input="lrisk" aria-label="${l.id} at risk below"></td><td><input type="number" inputmode="numeric" min="0" max="100" value="${l.high}" data-input="lhigh" aria-label="${l.id} high performing from"></td></tr>`).join('')}
-      </tbody></table>
-      <div class="row" style="margin-top:12px"><button class="btn ghost sm" data-act="resetLevels">Reset to defaults</button></div>
-    </div>
-    <div class="panel"><h2 style="margin-bottom:6px">Your data</h2><p class="muted small" style="margin-bottom:14px;max-width:70ch">Names and scores are stored in this browser on this device only${memoryOnly ? '. This browser is blocking storage, so data will be lost when you close the tab: back it up before you leave' : ''}. Back up now and then, or send the class to another device with Share.</p>
+    <div class="panel"><h2 class="sect" style="margin-top:0">Download and back up</h2>
+      <p class="small muted" style="margin-bottom:12px">Your data lives on this device only${memoryOnly ? '. This browser is blocking storage, so back up before you close the tab' : ''}.</p>
       <div class="actions">
-        <button class="btn" data-act="xlsx">Export results to Excel</button>
-        <a class="btn ghost" href="Year-5-Multiplication-Quiz-Tracker.xlsx" download>Download blank Excel tracker</a>
-        <button class="btn ghost" data-act="backup">Back up to a file</button>
-        <button class="btn ghost" data-act="restore">Restore from a backup</button>
-        <button class="btn ghost" data-act="shareData">Send class to another device</button>
-        <button class="btn ghost" data-act="demo">Load demo class</button>
-        <button class="btn danger" data-act="wipe">Delete all data</button>
+        <button class="btn" data-act="xlsx">Download results (Excel)</button>
+        <button class="btn ghost" data-act="backup">Back up</button>
+        <button class="btn ghost" data-act="restore">Restore a backup</button>
+        <a class="btn ghost" href="Year-5-Multiplication-Quiz-Tracker.xlsx" download>Blank Excel tracker</a>
       </div>
       <input type="file" id="restoreFile" accept="application/json,.json" hidden>
     </div>
+    <details class="panel adv"><summary><span><b>Flag cut-offs</b><span class="small muted">Change the marks that count as at risk or high performing</span></span></summary>
+      <div class="ltable">${state.levels.map(l => `<div class="lt" data-l="${l.id}"><b>${l.id}</b><label>Out of<input type="number" inputmode="numeric" min="1" max="500" value="${l.max}" data-input="lmax"></label><label>At risk below %<input type="number" inputmode="numeric" min="0" max="100" value="${l.risk}" data-input="lrisk"></label><label>High from %<input type="number" inputmode="numeric" min="0" max="100" value="${l.high}" data-input="lhigh"></label></div>`).join('')}</div>
+      <p class="small muted" style="margin:12px 0">0-15 is extension work, so it never flags at risk unless you set a number.</p>
+      <button class="btn ghost sm" data-act="resetLevels">Reset to defaults</button>
+    </details>
+    <div class="panel linkrows">
+      <a href="#/curriculum">Curriculum links (V9)<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
+      <button data-act="demo">Load the demo class<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      <button class="danger-text" data-act="wipe">Delete all data<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
   </div>
-  <div class="foot"><span>Times Tables Tracker v${esc(window.APP_VERSION || 'dev')}</span><a href="#/curriculum">Curriculum links</a></div>`;
+  <p class="foot">Times Tables Tracker v${esc(window.APP_VERSION || 'dev')}</p>`;
 }
 
 const CODES = [
-  ['AC9M3A03', 'Year 3, Algebra', 'Recall and show proficiency with the 3, 4, 5 and 10 multiplication facts, and use them to work out related division facts.', ['0-5']],
-  ['AC9M4A02', 'Year 4, Algebra', 'Recall multiplication facts up to 10 x 10 and related division facts, and use them to build efficient mental strategies with larger numbers.', ['0-9']],
-  ['AC9M5A01', 'Year 5, Algebra', 'Explain multiplication and division as inverse operations and use this to build families of number facts.', ['0-9', '0-12']],
-  ['AC9M5A02', 'Year 5, Algebra', 'Find unknown values in number sentences involving multiplication and division, using properties of numbers and operations.', ['0-12']],
-  ['AC9M5N02', 'Year 5, Number', 'Express natural numbers as products of factors, recognise multiples and work out divisibility.', ['0-12', '0-15']],
-  ['AC9M5N06', 'Year 5, Number', 'Solve problems multiplying larger numbers by one- or two-digit numbers, choosing efficient strategies and checking answers are reasonable.', ['0-12', '0-15']],
-  ['AC9M5N07', 'Year 5, Number', 'Solve division problems with efficient strategies and interpret remainders in context.', ['0-12', '0-15']],
+  ['AC9M3A03', 'Year 3', 'Recall and use the 3, 4, 5 and 10 multiplication facts, and the related division facts.', ['0-5']],
+  ['AC9M4A02', 'Year 4', 'Recall multiplication facts up to 10 x 10 and related division facts, and use them for mental strategies.', ['0-10']],
+  ['AC9M5A01', 'Year 5', 'Explain multiplication and division as inverse operations and build families of number facts.', ['0-10', '0-12']],
+  ['AC9M5A02', 'Year 5', 'Find unknown values in multiplication and division number sentences.', ['0-12']],
+  ['AC9M5N02', 'Year 5', 'Express numbers as products of factors, recognise multiples and work out divisibility.', ['0-12', '0-15']],
+  ['AC9M5N06', 'Year 5', 'Multiply larger numbers by one- or two-digit numbers with efficient strategies, and check answers are reasonable.', ['0-12', '0-15']],
+  ['AC9M5N07', 'Year 5', 'Solve division problems with efficient strategies and interpret remainders.', ['0-12', '0-15']],
 ];
 function curriculum() {
   view.innerHTML = `
-  <div class="page-head"><div><h1>Australian Curriculum v9 links</h1><p>Plain-language summaries of the content descriptions each quiz level supports. Check the ACARA site for full wording and elaborations.</p></div></div>
-  <div class="stack">
-    <div class="callout"><b>Why the levels are set this way</b><p>V9 expects fact recall to 10 x 10 by the end of Year 4. A Year 5 student who struggles with 0-5 or 0-9 is working below year level, so those quizzes carry the main at-risk flags. The 11, 12 and 15 times tables are not an explicit V9 requirement: 0-12 is treated as Year 5 consolidation and 0-15 as extension.</p></div>
-    <div class="codes">${CODES.map(([id, yr, txt, lv]) => `<div class="code"><div><div class="id">${id}</div><div class="yr">${yr}</div></div><p>${txt}</p><div class="tags">${lv.map(x => `<span class="tag">${x}</span>`).join('')}</div></div>`).join('')}</div>
-    <div class="panel"><h3>Year 5 achievement standard (summary)</h3><p style="margin-top:8px;max-width:75ch">By the end of Year 5, students use their proficiency with multiplication facts and efficient calculation strategies to multiply large numbers by one- and two-digit numbers and divide by single-digit numbers.</p></div>
-    <p class="small muted">Sources: <a href="https://v9.australiancurriculum.edu.au/" target="_blank" rel="noopener">ACARA Australian Curriculum v9.0 Mathematics</a> (CC BY 4.0) and the <a href="https://www.qcaa.qld.edu.au/downloads/aciqv9/mathematics/curriculum/ac9_maths_yr5_as_cd_alignment.pdf" target="_blank" rel="noopener">QCAA Year 5 alignment guide</a>.</p>
-  </div>`;
+  <a class="back" href="#/settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Settings</a>
+  <h1 class="page-title" style="margin-top:6px">Curriculum links</h1>
+  <p class="lede" style="margin-bottom:18px">Australian Curriculum v9. Plain-language summaries: see ACARA for the full wording.</p>
+  <div class="callout" style="margin-bottom:18px"><b>Why the levels are set this way</b><p>By the end of Year 4, V9 expects students to know their facts to 10 x 10. So in Year 5, trouble with the 0-5 or 0-10 quiz is the main warning sign. The 11, 12 and 15 times tables are not a V9 requirement: 0-12 is Year 5 practice and 0-15 is extension.</p></div>
+  <div class="codes">${CODES.map(([id, yr, txt, lv]) => `<div class="code"><div class="codetop"><span class="id">${id}</span><span class="yr">${yr}</span><span class="tags">${lv.map(x => `<span class="tag">${x}</span>`).join('')}</span></div><p>${txt}</p></div>`).join('')}</div>
+  <p class="small muted" style="margin-top:18px">Sources: <a href="https://v9.australiancurriculum.edu.au/" target="_blank" rel="noopener">ACARA Australian Curriculum v9.0</a> (CC BY 4.0) and the <a href="https://www.qcaa.qld.edu.au/downloads/aciqv9/mathematics/curriculum/ac9_maths_yr5_as_cd_alignment.pdf" target="_blank" rel="noopener">QCAA Year 5 alignment guide</a>.</p>`;
 }
 
 /* ---------- sharing ---------- */
@@ -395,25 +378,25 @@ async function unpack(str) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 const here = () => (location.protocol.startsWith('http') ? location.origin + location.pathname : APP_URL);
-async function copy(text, msg) { try { await navigator.clipboard.writeText(text); toast(msg); } catch (e) { openModal(`<h2>Copy this link</h2><textarea readonly style="min-height:140px">${esc(text)}</textarea><div class="row" style="justify-content:flex-end"><button class="btn" data-act="close">Done</button></div>`); } }
+async function copy(text, msg) { try { await navigator.clipboard.writeText(text); toast(msg); } catch (e) { openModal(`<h2>Copy this link</h2><textarea readonly rows="4">${esc(text)}</textarea><button class="btn wide" data-act="close">Done</button>`); } }
 function loadScript(src) { return new Promise((res, rej) => { if ($(`script[src="${src}"]`)) return res(); const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
 async function shareModal() {
   const url = here();
-  openModal(`<h2>Share Times Tables Tracker</h2>
-    <div class="preview"><img src="og-image.png" alt="Preview image that shows when the link is shared"><div class="meta"><b>Times Tables Tracker</b><span class="small muted">${esc(url.replace(/^https?:\/\//, ''))}</span></div></div>
-    <div class="row" style="flex-wrap:nowrap;align-items:flex-start"><div class="qr" id="qr" aria-label="QR code for the app link"></div><div style="display:grid;gap:10px;flex:1"><p class="small muted">Send the app to another teacher. They start with an empty class: none of your students or scores go with this link.</p>
-    <div class="row">${navigator.share ? '<button class="btn sun" data-act="shareApp">Share the app</button>' : ''}<button class="btn ${navigator.share ? 'ghost' : 'sun'}" data-act="copyApp">Copy link</button></div></div></div>
-    <hr style="border:0;border-top:1.5px solid var(--line);width:100%;margin:0">
-    <div><b>Send your class to another device</b><p class="small muted" style="margin:4px 0 10px">Makes a private link that holds your students and scores, for your own laptop or a co-teacher.</p><button class="btn ghost" data-act="shareData"${state.students.length ? '' : ' disabled'}>Create class link</button></div>
-    <div class="row" style="justify-content:flex-end"><button class="btn ghost" data-act="close">Close</button></div>`);
+  openModal(`<div class="sheet-grab" aria-hidden="true"></div><h2>Share the app</h2>
+    <div class="preview"><img src="og-image.png" alt="The picture people see when you share the link"><div class="meta"><b>Times Tables Tracker</b><span class="small muted">${esc(url.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</span></div></div>
+    <p class="small muted">Other teachers get their own empty class. Your students and scores are not shared.</p>
+    <div class="sharerow"><div class="qr" id="qr" aria-label="QR code for the app link"></div><div class="sharebtns">${navigator.share ? '<button class="btn sun big" data-act="shareApp">Share</button>' : ''}<button class="btn ${navigator.share ? 'ghost' : 'sun'} big" data-act="copyApp">Copy link</button></div></div>
+    ${state.students.length ? '<button class="linkbtn" data-act="shareData">Move my class to another device instead</button>' : ''}
+    <button class="btn ghost wide" data-act="close">Close</button>`);
   try { await loadScript('vendor/qrcode.js'); const q = window.qrcode(0, 'M'); q.addData(url); q.make(); const el = $('#qr'); if (el) el.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); } catch (e) { $('#qr')?.remove(); }
 }
 async function shareData() {
   if (!state.students.length) { toast('Add students first.'); return; }
   const link = here() + '#data=' + await pack(state);
-  openModal(`<h2>Class link is ready</h2><p class="muted">This link holds ${state.students.length} student names and ${state.quizzes.length} quiz${state.quizzes.length === 1 ? '' : 'zes'}. Only send it to school staff. Opening it on another device offers to load this class there.</p>
-    <textarea readonly id="dlink" style="min-height:90px;font-size:.8125rem">${esc(link)}</textarea>
-    <div class="row" style="justify-content:flex-end"><button class="btn ghost" data-act="close">Close</button>${navigator.share ? '<button class="btn ghost" data-act="sendData">Share link</button>' : ''}<button class="btn sun" data-act="copyData">Copy link</button></div>`);
+  openModal(`<div class="sheet-grab" aria-hidden="true"></div><h2>Move your class</h2><p class="muted">Open this link on your other device (or send it to a co-teacher) to load your ${state.students.length} students and ${state.quizzes.length} quiz${state.quizzes.length === 1 ? '' : 'zes'} there.</p>
+    <div class="warn">It holds student names and scores. Only send it to school staff.</div>
+    <textarea readonly id="dlink" rows="3" style="font-size:.8125rem">${esc(link)}</textarea>
+    <div class="sharebtns">${navigator.share ? '<button class="btn sun big" data-act="sendData">Share link</button>' : ''}<button class="btn ${navigator.share ? 'ghost' : 'sun'} big" data-act="copyData">Copy link</button><button class="btn ghost big" data-act="close">Close</button></div>`);
 }
 async function incoming() {
   const m = location.hash.match(/^#data=(.+)$/);
@@ -469,7 +452,7 @@ function demoData() {
   const d = blank(); d.className = '5B (demo)'; d.teacher = 'Demo class';
   d.students = names.map((n, i) => ({ id: 'd' + i, name: n, group: ['Wombats', 'Quokkas', 'Emus'][i % 3] }));
   const ability = d.students.map((_, i) => i === 3 || i === 11 ? .38 + rnd() * .08 : i === 6 || i === 15 || i === 20 ? .97 + rnd() * .05 : .58 + rnd() * .34);
-  const hard = { '0-5': -.2, '0-9': -.04, '0-12': .08, '0-15': .24 }, dates = ['2026-10-13', '2026-10-27', '2026-11-10', '2026-11-24'];
+  const hard = { '0-5': -.2, '0-10': -.04, '0-12': .08, '0-15': .24 }, dates = ['2026-10-13', '2026-10-27', '2026-11-10', '2026-11-24'];
   let t = 1;
   for (const lv of d.levels) dates.forEach((date, qi) => {
     if (lv.id === '0-15' && qi < 2) return;
@@ -483,7 +466,7 @@ function demoData() {
 /* ---------- routing ---------- */
 function render() {
   const h = location.hash.replace(/^#\/?/, ''), [name, arg] = h.split('/');
-  const map = { '': 'dashboard', record: 'record', students: 'students', student: 'dashboard', settings: 'settings', curriculum: 'curriculum' };
+  const map = { '': 'dashboard', record: 'record', students: 'students', student: 'dashboard', settings: 'settings', curriculum: 'settings' };
   const navKey = map[name] ?? 'dashboard';
   $$('.nav').forEach(n => { const on = n.dataset.nav === navKey; n.classList.toggle('on', on); if (on) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
   $('#classname').textContent = state.students.length ? `${state.className || 'Year 5'}${state.teacher ? ', ' + state.teacher : ''}` : '';
@@ -500,12 +483,11 @@ document.addEventListener('click', async e => {
   if (act === 'close') closeModal();
   else if (act === 'demo') {
     if (state.students.length && !(await confirmBox('Load the demo class?', `This replaces the ${state.students.length} students and ${state.quizzes.length} quizzes on this device. Back up first if you need them.`, 'Load demo class'))) return;
-    state = demoData(); save(); waved = false; filter = 'all'; toast('Demo class loaded. Have a look around.'); if (location.hash === '#/' || location.hash === '') render(); else location.hash = '#/';
+    state = demoData(); save(); waved = false; draft = null; toast('Demo class loaded. Have a look around.'); if (location.hash === '#/' || location.hash === '') render(); else location.hash = '#/';
   }
-  else if (act === 'filter') { filter = filter === el.dataset.f ? 'all' : el.dataset.f; render(); }
   else if (act === 'student') location.hash = '#/student/' + el.dataset.id;
   else if (act === 'print') print();
-  else if (act === 'pick') { const lv = level(el.dataset.l); if (draft.max === level(draft.level).max) draft.max = lv.max; draft.level = lv.id; record(draft.id); }
+  else if (act === 'pick') { const lv = level(el.dataset.l), first = !draft.level; if (first || draft.max === level(draft.level).max) draft.max = lv.max; draft.level = lv.id; record(draft.id); if (first) { const i = $('.srow2 input'); if (i) { i.closest('.stepbox').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); } } }
   else if (act === 'saveQuiz') saveQuiz();
   else if (act === 'delQuiz') { const q = state.quizzes.find(x => x.id === el.dataset.id); if (q && await confirmBox('Delete this quiz?', `The ${q.level} quiz from ${fmtDate(q.date)} and its ${Object.keys(q.scores).length} scores will be removed.`, 'Delete quiz')) { state.quizzes = state.quizzes.filter(x => x !== q); save(); if (draft && draft.id === q.id) draft = null; toast('Quiz deleted.'); render(); } }
   else if (act === 'addStudents') {
@@ -529,22 +511,29 @@ document.addEventListener('click', async e => {
 });
 $('#shareBtn').addEventListener('click', shareModal);
 document.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && e.target.matches('tr.srow')) location.hash = '#/student/' + e.target.dataset.id;
-  if (e.key === 'Enter' && e.target.matches('.srow2 input')) { e.preventDefault(); const all = $$('.srow2 input'); const n = all[all.indexOf(e.target) + 1]; if (n) { n.focus(); n.select(); } else $('[data-act="saveQuiz"]').focus(); }
+  if (e.key === 'Enter' && e.target.matches('.srow2 input')) { e.preventDefault(); const all = $$('.srow2 input'); const n = all[all.indexOf(e.target) + 1]; if (n) { n.focus(); n.select(); } else { e.target.blur(); $('[data-act="saveQuiz"]').focus(); } }
 });
 document.addEventListener('input', e => {
   const t = e.target, k = t.dataset.input; if (!k) return;
   if (k === 'score') { const row = t.closest('.srow2'); draft.scores[row.dataset.sid] = t.value; updateRow(row); updateSaveInfo(); }
-  else if (k === 'date') draft.date = t.value || today();
-  else if (k === 'max') { draft.max = clampNum(t.value, 1, 500, level(draft.level).max); $$('.srow2').forEach(updateRow); }
+  else if (k === 'date') { draft.date = t.value || today(); $('.opts summary span').textContent = `${draft.date === today() ? 'Today' : fmtDate(draft.date)}, out of ${draft.max}`; }
+  else if (k === 'max') { draft.max = clampNum(t.value, 1, 500, level(draft.level).max); $('.opts summary span').textContent = `${draft.date === today() ? 'Today' : fmtDate(draft.date)}, out of ${draft.max}`; $$('.srow2').forEach(updateRow); }
   else if (k === 'className' || k === 'teacher') { state[k] = t.value.slice(0, 60); save(); $('#classname').textContent = state.students.length ? `${state.className || 'Year 5'}${state.teacher ? ', ' + state.teacher : ''}` : ''; }
-  else if (k === 'sname' || k === 'sgroup') { const s = state.students.find(x => x.id === t.closest('.sitem').dataset.sid); if (k === 'sname') { if (t.value.trim()) s.name = t.value.trim().slice(0, 60); } else s.group = t.value.trim().slice(0, 40); save(); }
-  else if (k === 'lmax' || k === 'lrisk' || k === 'lhigh') { const l = level(t.closest('tr').dataset.l); if (t.value === '') return; if (k === 'lmax') l.max = clampNum(t.value, 1, 500, l.max); if (k === 'lrisk') l.risk = clampNum(t.value, 0, 100, l.risk); if (k === 'lhigh') l.high = clampNum(t.value, 0, 100, l.high); save(); }
+  else if (k === 'sname') { const s = state.students.find(x => x.id === t.closest('.sitem').dataset.sid); if (t.value.trim()) { s.name = t.value.trim().slice(0, 60); save(); } }
+  else if (k === 'lmax' || k === 'lrisk' || k === 'lhigh') { const l = level(t.closest('.lt').dataset.l); if (t.value === '') return; if (k === 'lmax') l.max = clampNum(t.value, 1, 500, l.max); if (k === 'lrisk') l.risk = clampNum(t.value, 0, 100, l.risk); if (k === 'lhigh') l.high = clampNum(t.value, 0, 100, l.high); save(); }
 });
 document.addEventListener('change', e => {
-  if (e.target.dataset.change === 'sort') { sortBy = e.target.value; render(); }
   if (e.target.id === 'restoreFile' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; }
 });
+
+/* phone keyboard: hide the tab bar and keep Save above the keyboard while typing scores */
+let typingT;
+document.addEventListener('focusin', e => { if (e.target.matches('.srow2 input, .sitem input, textarea, .opts input')) { clearTimeout(typingT); document.body.classList.add('typing'); } });
+document.addEventListener('focusout', () => { typingT = setTimeout(() => document.body.classList.remove('typing'), 120); });
+if (window.visualViewport) {
+  const kb = () => document.documentElement.style.setProperty('--kb', Math.max(0, innerHeight - visualViewport.height - visualViewport.offsetTop) + 'px');
+  visualViewport.addEventListener('resize', kb); visualViewport.addEventListener('scroll', kb);
+}
 
 /* grid tooltip */
 const tip = $('#tip');
@@ -552,7 +541,6 @@ function hideTip() { tip.hidden = true; }
 function showTip(cell, x, y) {
   const r = +cell.dataset.r, c = +cell.dataset.c, b = bandOf(r, c);
   let extra = '';
-  if (state.students.length && !location.hash.startsWith('#/student')) { const a = classLevel(level(b), state.students.map(s => ({ st: studentStats(s.id) }))); extra = a.avg == null ? 'No quiz yet' : `${a.counts.high} high performing, ${a.counts.track} on track, ${a.counts.risk} at risk`; }
   tip.innerHTML = `<b>${r} × ${c} = ${r * c}</b><br>In the ${b} quiz${extra ? '<br>' + extra : ''}`;
   tip.hidden = false;
   const w = tip.offsetWidth, hgt = tip.offsetHeight;
