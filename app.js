@@ -45,7 +45,7 @@ function normClass(c, levels) {
   const out = newClass();
   if (!c || typeof c !== 'object') return out;
   out.id = String(c.id || uid()); out.name = String(c.name || c.className || 'My class').slice(0, 60);
-  out.teacher = String(c.teacher || '').slice(0, 60); out.year = String(c.year || '5').slice(0, 4); out.created = Number(c.created) || Date.now(); if (c.demo) out.demo = true;
+  out.teacher = String(c.teacher || '').slice(0, 60); out.year = String(c.year || '5').slice(0, 4); out.created = Number(c.created) || Date.now(); if (c.demo || out.id === 'demo5b' || /\(demo\)\s*$/i.test(out.name)) out.demo = true;
   if (Array.isArray(c.students)) out.students = c.students.filter(x => x && x.id && x.name).slice(0, 300).map(x => ({ id: String(x.id), name: String(x.name).slice(0, 60), group: String(x.group || '').slice(0, 40) }));
   const ids = new Set(out.students.map(x => x.id));
   if (Array.isArray(c.quizzes)) out.quizzes = c.quizzes.map(q => q && q.level === '0-9' ? { ...q, level: '0-10' } : q).filter(q => q && levels.some(l => l.id === q.level)).slice(0, 3000).map(q => {
@@ -63,7 +63,7 @@ function normalise(s) {
   else classes = [normClass({ name: s.className || 'My class', teacher: s.teacher, students: s.students, quizzes: s.quizzes }, levels)];
   if (!classes.length) classes = [newClass()];
   const activeId = classes.some(c => c.id === s.activeId) ? s.activeId : classes[0].id;
-  return { v: 2, levels, classes, activeId };
+  return { v: 2, levels, classes, activeId, demoOff: !!s.demoOff };
 }
 let memoryOnly = false, lastSaved = null;
 function load() {
@@ -72,7 +72,17 @@ function load() {
     const old = localStorage.getItem(OLD_KEY); if (old) { const s = normalise(JSON.parse(old)); localStorage.setItem(KEY, JSON.stringify(s)); return s; }
   } catch (e) { memoryOnly = true; }
   const levels = structuredClone(DEFAULT_LEVELS), k = demoClass(levels);
-  return { v: 2, levels, classes: [k], activeId: k.id };
+  return { v: 2, levels, classes: [k], activeId: k.id, demoOff: false };
+}
+/* demo data is on by default until the teacher turns it off */
+function ensureDemo(s) {
+  if (s.demoOff || s.classes.some(k => k.demo)) return s;
+  const k = demoClass(s.levels);
+  s.classes = s.classes.filter(c => c.students.length || c.quizzes.length);
+  s.classes.push(k);
+  const active = s.classes.find(c => c.id === s.activeId);
+  if (!active || !active.students.length) s.activeId = k.id;
+  return s;
 }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); lastSaved = new Date(); } catch (e) { memoryOnly = true; }
@@ -80,7 +90,7 @@ function save() {
   if (el) { el.hidden = false; el.textContent = memoryOnly ? 'Not saved: storage blocked' : 'All changes saved'; }
   updateChrome();
 }
-let state = load();
+let state = ensureDemo(load());
 const cls = () => state.classes.find(c => c.id === state.activeId) || state.classes[0];
 const snapshot = () => JSON.stringify(state);
 function restoreSnap(s) { state = normalise(JSON.parse(s)); save(); render(); }
@@ -261,7 +271,7 @@ function overview() {
     return;
   }
   const E = everything(), hasQ = c.quizzes.length > 0;
-  const sub = `${esc(c.name)}${c.teacher ? `, ${esc(c.teacher)}` : ''}. ${plural(c.students.length, 'student')}, ${plural(c.quizzes.length, 'quiz', 'quizzes')}${E.lastQ ? `, last quiz ${fmtDate(E.lastQ.date)}` : ''}.`;
+  const sub = `${plural(c.students.length, 'student')} and ${plural(c.quizzes.length, 'quiz', 'quizzes')}${E.lastQ ? `. Last quiz ${fmtLong(E.lastQ.date)}` : ''}.`;
   const risk = E.all.filter(a => a.ov === 'risk').sort((a, b) => { const wa = weakest(a.st), wb = weakest(b.st); return state.levels.indexOf(wa.lv) - state.levels.indexOf(wb.lv) || wa.x.latestPct - wb.x.latestPct; });
   const high = E.all.filter(a => a.ov === 'high');
   const prev = E.lastQ && c.quizzes.length > 1 ? without(E.lastQ.id, everything) : null;
@@ -312,12 +322,13 @@ function gradebook(arg) {
   view.innerHTML = head('Gradebook', all ? `${plural(c.students.length, 'student')}. Latest result at each level. Pick a level to see and edit every score.` : `Every ${lv.id} quiz. Type straight into the grid to fix a score. Changes save automatically.`, `<button class="btn secondary" data-act="xlsx">${icon('download')}Export</button>`) + `
   <div class="gb-tools">
     <div class="left"><div class="seg" role="tablist" aria-label="View">
-      <button role="tab" aria-selected="${all}" class="${all ? 'on' : ''}" data-act="gbLevel" data-l="all">All levels</button>
+      <button role="tab" aria-selected="${all}" class="${all ? 'on' : ''}" data-act="gbLevel" data-l="all">All<span class="desktop-only">&nbsp;levels</span></button>
       ${state.levels.map(l => `<button role="tab" aria-selected="${l.id === gbLevel}" class="${l.id === gbLevel ? 'on' : ''}" data-act="gbLevel" data-l="${l.id}">${l.id}<span class="n">${quizzesFor(l.id).length}</span></button>`).join('')}
     </div></div>
     <div class="right"><label class="search">${icon('search')}<span class="sr">Find a student</span><input type="search" placeholder="Find a student" value="${esc(gbSearch)}" data-input="gbSearch"></label></div>
   </div>
-  <div class="gb-tools"><div class="left"><div class="seg" aria-label="Filter by status">${['all', 'risk', 'track', 'high', 'none'].map(fl).join('')}</div></div>
+  <div class="gb-tools"><div class="left"><div class="seg desktop-only" aria-label="Filter by status">${['all', 'risk', 'track', 'high', 'none'].map(fl).join('')}</div>
+    <label class="sr" for="stFilterSel">Show</label><select id="stFilterSel" class="mobile-only" data-change="stFilter">${['all', 'risk', 'track', 'high', 'none'].map(k => `<option value="${k}"${stFilter === k ? ' selected' : ''}>${k === 'all' ? 'Everyone' : FLAG[k]} (${k === 'all' ? c.students.length : counts[k]})</option>`).join('')}</select></div>
   ${all ? `<div class="right mobile-only"><label class="sr" for="stSort">Sort</label><select id="stSort" data-change="stSort"><option value="list"${stSort === 'list' ? ' selected' : ''}>Class list order</option><option value="name"${stSort === 'name' ? ' selected' : ''}>Name A to Z</option><option value="need"${stSort === 'need' ? ' selected' : ''}>Needs help first</option><option value="high"${stSort === 'high' ? ' selected' : ''}>Highest first</option></select></div>` : ''}</div>
   ${all ? summaryTable(rows) : levelGrid(lv, rows.map(a => a.s))}`;
 }
@@ -660,7 +671,7 @@ async function restore(file) {
 function demoClass(levels = state.levels) {
   let seed = 20261203; const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const names = ['Ava M', 'Noah T', 'Mia K', 'Jack W', 'Isla R', 'Leo S', 'Zoe P', 'Oscar L', 'Ruby H', 'Kai N', 'Ella B', 'Hugo D', 'Amelie C', 'Finn O', 'Sofia G', 'Ari J', 'Chloe V', 'Max F', 'Evie A', 'Jasper Q', 'Matilda Y', 'Luca E', 'Harper I', 'Archie Z'];
-  const k = newClass('5B (demo)'); k.id = 'demo5b'; k.teacher = 'Demo class'; k.demo = true;
+  const k = newClass('5B (demo)'); k.id = 'demo5b'; k.teacher = 'Ms Taylor'; k.demo = true;
   k.students = names.map((n, i) => ({ id: 'd' + i, name: n, group: ['Wombats', 'Quokkas', 'Emus'][i % 3] }));
   const ability = k.students.map((_, i) => i === 3 || i === 11 ? .38 + rnd() * .08 : i === 6 || i === 15 || i === 20 ? .97 + rnd() * .05 : .58 + rnd() * .34);
   const ago = d => { const t = new Date(); t.setDate(t.getDate() - d); t.setMinutes(t.getMinutes() - t.getTimezoneOffset()); return t.toISOString().slice(0, 10); };
@@ -676,12 +687,14 @@ function demoClass(levels = state.levels) {
 }
 
 function loadDemo() {
+  state.demoOff = false;
   const k = demoClass(), exists = state.classes.find(x => x.id === k.id);
   if (exists) Object.assign(exists, k); else if (state.classes.every(x => !x.students.length)) state.classes = [k]; else state.classes.push(k);
   state.activeId = k.id; draft = null; closeMenu(); save(); location.hash = '#/overview'; render(); toast('Demo data is on.');
 }
 function removeDemo() {
   const snap = snapshot(); closeMenu();
+  state.demoOff = true;
   state.classes = state.classes.filter(x => !x.demo); if (!state.classes.length) state.classes = [newClass()];
   if (!state.classes.some(x => x.id === state.activeId)) state.activeId = state.classes[0].id;
   draft = null; closeDrawer(); save(); location.hash = '#/overview'; render();
@@ -708,7 +721,7 @@ function renderPage() {
   $$('[data-nav]').forEach(n => { const on = n.dataset.nav === navKey || (n.dataset.nav === 'more' && ['reports', 'settings', 'help'].includes(navKey) && n.classList.contains('tab')); n.classList.toggle('on', on); if (on) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
   closeMenu();
   ({ overview, gradebook, enter, reports, report, settings, help, more })[page](arg);
-  if (cls().demo && page !== 'report') view.insertAdjacentHTML('afterbegin', `<div class="demo-banner no-print" role="note"><div><b>Demo data is on.</b> <span class="long">These students and scores are made up, so try anything. Turn it off to start your own class.</span><span class="short">Made-up students, try anything.</span></div>${demoSwitch('Demo data')}</div>`);
+  if (cls().demo && page !== 'report') view.insertAdjacentHTML('afterbegin', `<div class="demo-banner no-print" role="note">${icon('help')}<div><b>Demo data is on.</b> <span class="long">These students and scores are made up, so try anything. Turn it off to start your own class.</span><span class="short">Made-up students, try anything.</span></div>${demoSwitch('Demo data')}</div>`);
   updateChrome();
   document.title = `${TITLES[page]}: Times Tables Tracker`;
 }
@@ -741,7 +754,7 @@ document.addEventListener('click', async e => {
     if (!names.length) { $('#newNames').focus(); toast('Type at least one name.', null, 'warn'); return; }
     if (c.demo) {
       const k = newClass('My class'); k.students = [...new Set(names.map(n => n.slice(0, 60)))].map(n => ({ id: uid(), name: n, group: grp }));
-      state.classes = state.classes.filter(x => !x.demo); state.classes.push(k); state.activeId = k.id; draft = null;
+      state.classes = state.classes.filter(x => !x.demo); state.classes.push(k); state.activeId = k.id; state.demoOff = true; draft = null;
       closeDialog(); save(); location.hash = '#/overview'; render(); toast(`Your class is started with ${plural(k.students.length, 'student')}. The demo has been removed.`); return;
     }
     const have = new Set(c.students.map(s => s.name.toLowerCase())); let added = 0, dup = 0;
@@ -788,7 +801,7 @@ document.addEventListener('click', async e => {
   else if (act === 'removeDemo') removeDemo();
   else if (act === 'resetLevels') { state.levels = structuredClone(DEFAULT_LEVELS); save(); render(); toast('Cut-offs reset to defaults.'); }
   else if (act === 'demo') loadDemo();
-  else if (act === 'wipe') { if (await confirmBox('Delete all data?', `This deletes ${plural(state.classes.length, 'class', 'classes')} from this device. Back up first if you might need them.`, 'Delete everything')) { const snap = snapshot(); state = blank(); draft = null; save(); location.hash = '#/overview'; render(); toast('All data deleted.', { label: 'Undo', fn: () => restoreSnap(snap) }); } }
+  else if (act === 'wipe') { if (await confirmBox('Delete all data?', `This deletes ${plural(state.classes.length, 'class', 'classes')} from this device. Back up first if you might need them.`, 'Delete everything')) { const snap = snapshot(); state = blank(); state.demoOff = true; draft = null; save(); location.hash = '#/overview'; render(); toast('All data deleted.', { label: 'Undo', fn: () => restoreSnap(snap) }); } }
   else if (act === 'xlsx') exportXlsx();
   else if (act === 'csv') exportCsv();
   else if (act === 'backup') backup();
@@ -837,6 +850,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.change === 'stSort') { stSort = t.value; stDir = 1; render(); }
+  if (t.dataset.change === 'stFilter') { stFilter = t.value; render(); }
   if (t.dataset.change === 'cYear') { cls().year = t.value; save(); }
   if (t.id === 'restoreFile' && t.files[0]) { restore(t.files[0]); t.value = ''; }
 });
