@@ -1,1 +1,1 @@
-window.APP_VERSION = "4cac71d";
+window.APP_VERSION = "82dc644";
