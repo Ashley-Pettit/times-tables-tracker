@@ -275,14 +275,13 @@ function overview() {
   const risk = E.all.filter(a => a.ov === 'risk').sort((a, b) => { const wa = weakest(a.st), wb = weakest(b.st); return state.levels.indexOf(wa.lv) - state.levels.indexOf(wb.lv) || wa.x.latestPct - wb.x.latestPct; });
   const high = E.all.filter(a => a.ov === 'high');
   const prev = E.lastQ && c.quizzes.length > 1 ? without(E.lastQ.id, everything) : null;
-  const prevSame = E.lastQ ? quizzesFor(E.lastQ.level).filter(q => q.id !== E.lastQ.id).pop() : null;
-  const lastDelta = E.lastQ && prevSame ? delta(Math.round((qAvg(E.lastQ) - qAvg(prevSame)) * 100), false, 'pt', `on the last ${E.lastQ.level} quiz`) : `<span class="k-sub">${E.lastQ ? 'Latest scores, all levels' : 'No scores yet'}</span>`;
-  view.innerHTML = head('Overview', sub, `<a class="btn secondary" href="#/report">${icon('print')}Class report</a>`) + `
+  const lastDelta = prev && prev.avg != null && E.avg != null ? delta(Math.round((E.avg - prev.avg) * 100), false, 'pt', 'since last quiz') : `<span class="k-sub">${E.lastQ ? 'Latest scores, all levels' : 'No scores yet'}</span>`;
+  view.innerHTML = head('Overview', sub, `<a class="btn secondary desktop-only" href="#/report">${icon('print')}Class report</a>`) + `
   ${hasQ ? '' : `<div class="card" style="margin-bottom:16px"><div class="empty"><b>No quizzes yet</b>Enter your first quiz to see flags and averages.<br><a class="btn" href="#/enter">${icon('plus')}Enter scores</a></div></div>`}
   <div class="kpis">
     <a class="card kpi" href="#/students/all"><span class="k-top"><span class="k-label">Students</span><span class="k-icon">${icon('users')}</span></span><span class="k-val">${c.students.length}</span><span class="k-sub">${E.counts.none ? `${E.counts.none} not assessed yet` : 'All assessed'}</span></a>
-    <a class="card kpi" href="#/students/risk"><span class="k-top"><span class="k-label">At risk</span><span class="k-icon risk">${icon('alert')}</span></span><span class="k-val">${E.counts.risk}<small>${c.students.length ? Math.round(E.counts.risk / c.students.length * 100) : 0}%</small></span>${delta(prev && E.counts.risk - prev.counts.risk, true, 'student', 'since the last quiz')}</a>
-    <a class="card kpi" href="#/students/high"><span class="k-top"><span class="k-label">High performing</span><span class="k-icon high">${icon('star')}</span></span><span class="k-val">${E.counts.high}<small>${c.students.length ? Math.round(E.counts.high / c.students.length * 100) : 0}%</small></span>${delta(prev && E.counts.high - prev.counts.high, false, 'student', 'since the last quiz')}</a>
+    <a class="card kpi" href="#/students/risk"><span class="k-top"><span class="k-label">At risk</span><span class="k-icon risk">${icon('alert')}</span></span><span class="k-val">${E.counts.risk}<small>${c.students.length ? Math.round(E.counts.risk / c.students.length * 100) : 0}%</small></span>${delta(prev && E.counts.risk - prev.counts.risk, true, 'student', 'since last quiz')}</a>
+    <a class="card kpi" href="#/students/high"><span class="k-top"><span class="k-label">High performing</span><span class="k-icon high">${icon('star')}</span></span><span class="k-val">${E.counts.high}<small>${c.students.length ? Math.round(E.counts.high / c.students.length * 100) : 0}%</small></span>${delta(prev && E.counts.high - prev.counts.high, false, 'student', 'since last quiz')}</a>
     <div class="card kpi"><span class="k-top"><span class="k-label">Class average</span><span class="k-icon">${icon('target')}</span></span><span class="k-val">${E.avg == null ? '0%' : pct(E.avg)}</span>${lastDelta}</div>
   </div>
   <div class="stack">
