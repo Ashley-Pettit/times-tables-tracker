@@ -15,6 +15,7 @@ A free gradebook for Year 5 times tables quizzes.
 - **Share:** link preview image, QR code, and a private link to move a class to another device.
 - Opens with demo data on. Switch it off (banner, sidebar or More) to start your own class.
 - Global student search (Ctrl K or /), sortable columns, avatars and trend indicators.
+- **Poppy:** a dog who wanders beside the page heading. Click her for a trick, or switch her off in the sidebar (More on a phone).
 - Undo for deletes and pastes. Works on phones, tablets and desktops, in light and dark mode.
 
 ## Quiz levels and default flags

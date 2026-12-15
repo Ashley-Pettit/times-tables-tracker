@@ -152,6 +152,7 @@ function everything() {
 
 /* ---------- small pieces ---------- */
 const demoOn = () => state.classes.some(k => k.demo);
+const poppySwitch = () => `<button type="button" class="switch" role="switch" aria-checked="${Poppy.on}" aria-label="Poppy the dog" data-act="togglePoppy"><span class="sw-track"><i></i></span></button>`;
 const demoSwitch = label => `<button type="button" class="switch" role="switch" aria-checked="${demoOn()}" data-act="toggleDemo"><span class="sw-label">${label}</span><span class="sw-track"><i></i></span></button>`;
 function delta(d, upIsBad, unit, tail) {
   if (d == null) return `<span class="k-sub">No earlier quiz to compare</span>`;
@@ -546,6 +547,7 @@ function more() {
   view.innerHTML = head('More') + `<div class="card list morelist">
     <button class="li" data-act="addStudents"><span class="li-main"><b>Add students</b><span>Type or paste names into ${esc(cls().name)}</span></span><span></span><span class="chev">${icon('chev')}</span></button>
     <div class="li static"><span class="li-main"><b>Demo data</b><span>${demoOn() ? 'On: a made-up class to explore' : 'Off'}</span></span>${demoSwitch('')}<span></span></div>
+    <div class="li static"><span class="li-main"><b>Poppy</b><span>The dog who wanders around the app</span></span>${poppySwitch()}<span></span></div>
     <a class="li" href="#/reports"><span class="li-main"><b>Reports &amp; export</b><span>Print, Excel, CSV, backup</span></span><span></span><span class="chev">${icon('chev')}</span></a>
     <a class="li" href="#/settings"><span class="li-main"><b>Settings</b><span>Class details, classes, flag cut-offs</span></span><span></span><span class="chev">${icon('chev')}</span></a>
     <a class="li" href="#/help"><span class="li-main"><b>Help &amp; curriculum</b><span>How flags work, V9 links</span></span><span></span><span class="chev">${icon('chev')}</span></a>
@@ -722,6 +724,7 @@ function renderPage() {
   ({ overview, gradebook, enter, reports, report, settings, help, more })[page](arg);
   if (cls().demo && page !== 'report') view.insertAdjacentHTML('afterbegin', `<div class="demo-banner no-print" role="note">${icon('help')}<div><b>Demo data is on.</b> <span class="long">These students and scores are made up, so try anything. Turn it off to start your own class.</span><span class="short">Made-up students, try anything.</span></div>${demoSwitch('Demo data')}</div>`);
   updateChrome();
+  Poppy.place(view);
   document.title = `${TITLES[page]}: Times Tables Tracker`;
 }
 let lastHash = '';
@@ -797,6 +800,7 @@ document.addEventListener('click', async e => {
     toast(`${k.name} deleted.`, { label: 'Undo', fn: () => restoreSnap(snap) });
   }
   else if (act === 'toggleDemo') { if (demoOn()) removeDemo(); else loadDemo(); }
+  else if (act === 'togglePoppy') { const on = Poppy.toggle(); $$('[data-act="togglePoppy"]').forEach(b => b.setAttribute('aria-checked', on)); }
   else if (act === 'removeDemo') removeDemo();
   else if (act === 'resetLevels') { state.levels = structuredClone(DEFAULT_LEVELS); save(); render(); toast('Cut-offs reset to defaults.'); }
   else if (act === 'demo') loadDemo();
@@ -892,6 +896,7 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------- boot ---------- */
+$('[data-act="togglePoppy"]').setAttribute('aria-checked', Poppy.on);
 $('#version').textContent = 'Version ' + (window.APP_VERSION || 'dev');
 if (!location.hash || location.hash === '#' || location.hash === '#/') history.replaceState(null, '', location.pathname + '#/overview');
 incoming().then(() => { render(); lastHash = location.hash.split('/')[1] || ''; });
