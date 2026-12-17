@@ -5,7 +5,8 @@
 const KEY = 'ttt.poppy';
 /* Arlo is 66 x 54 on a computer and 54 x 44 on a phone. Poppy is 1.3 times that. */
 const SIZE = { big: [86, 70], small: [70, 57] };
-/* row in poppy.webp and frames a second; every row has 12 frames */
+/* row in poppy.webp and frames a second; every row has 12 frames. She is flipped to face right, so row 1 is the spin
+   with the name on her collar reversed: flipped, it reads POPPY again. */
 const ROW = { walk: [0, 11], wag: [2, 9], sniff: [3, 7], down: [4, 20], sit: [5, 4], flop: [6, 18], lie: [7, 3], five: [8, 6], roll: [9, 9], spin: [10, 12] };
 const FEET = 201 / 216;
 
@@ -19,7 +20,7 @@ const P = { x: -1, dir: 1, to: null, pose: 'wag', t: 0, rest: 1.5, play: 0, seq:
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function draw() {
-  const [row, fps] = ROW[P.pose], n = Math.floor(P.t * fps);
+  const [r, fps] = ROW[P.pose], row = P.pose === 'spin' && P.dir > 0 ? 1 : r, n = Math.floor(P.t * fps);
   const f = P.play ? (P.play < 0 ? 11 - Math.min(11, n) : Math.min(11, n)) : n % 12;
   dog.style.backgroundPosition = `${-f * W}px ${-row * H}px`;
   dog.style.transform = `translateX(${P.x.toFixed(1)}px) scaleX(${P.dir > 0 ? -1 : 1})`;
