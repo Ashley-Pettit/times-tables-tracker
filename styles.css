@@ -575,5 +575,5 @@ table.t td{padding:11px 14px}
 .poppy-run{pointer-events:none}
 .poppy-run.beside{position:absolute;bottom:-18px}
 .poppy-run.strip{position:relative;margin-top:-8px}
-.poppy{position:absolute;left:0;background:url(poppy.webp?v=8f384e6) 0 0 no-repeat;pointer-events:auto;cursor:pointer;will-change:transform}
+.poppy{position:absolute;left:0;background:url(poppy.webp?v=a5d80b6) 0 0 no-repeat;pointer-events:auto;cursor:pointer;will-change:transform}
 .poppy-woof{position:absolute;top:-12px;width:56px;text-align:center;font-weight:700;font-size:.8125rem;line-height:20px;color:#3A2E00;background:#FFF3C4;border-radius:10px;z-index:1}
