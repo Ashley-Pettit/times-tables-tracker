@@ -1,10 +1,41 @@
 # Times Tables Tracker
 
-A free gradebook for Year 5 times tables quizzes.
+A free gradebook for Year 5 times tables quizzes. Type in the scores and it shows you who needs help and who's flying.
 
-**Open the app:** https://ashley-pettit.github.io/times-tables-tracker/
+## Get started
 
-## What it does
+There's nothing to install and no account to make.
+
+1. [Open the app](https://ashley-pettit.github.io/times-tables-tracker/).
+2. Have a play. It opens with a made-up class so you can see how it works.
+3. Switch the demo data off (the banner at the top) and start your own class.
+4. Type scores straight into the **Gradebook**, or paste a column from Excel.
+
+**Want it on your phone like a normal app?** Open the link on your phone. On iPhone, tap **Share**, then **Add to Home Screen**. On Android, open the browser menu and tap **Add to Home screen**.
+
+**Prefer Excel?** [Download the spreadsheet version](https://github.com/Ashley-Pettit/times-tables-tracker/raw/main/Year-5-Multiplication-Quiz-Tracker.xlsx).
+
+## Is it private?
+
+Yes. Names and scores stay in the browser on your own device. Nothing is sent anywhere. That also means nobody else has a copy, so take a backup now and then from **Reports & export**.
+
+## Ask Claude to help
+
+Paste one of these into [Claude](https://claude.ai) (or another AI):
+
+- "Read https://github.com/Ashley-Pettit/times-tables-tracker and show me how to set up my class, one step at a time."
+- "Here are my class results. Which times tables should we practise next week, and what are three quick warm-up games for them?"
+- "Write a friendly note to parents about practising the 7 and 8 times tables at home."
+
+**Before you share results with an AI, take the students' names out.** Use numbers or initials instead, and check your school's rules.
+
+---
+
+# The nerdy bit
+
+Everything below is for people who want to know how it works or change it.
+
+## Everything it does
 
 - **Overview:** headline numbers, results by quiz level, and lists of students who need attention or are high performing.
 - **Gradebook:** students down the side, quizzes across the top. Type scores straight into the grid, move with Enter, Tab and the arrow keys, or paste a column from Excel.
